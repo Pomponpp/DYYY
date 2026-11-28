@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// 多开副本在绕登录或登录会话内映射为精确官方 `com.ss.iphone.ugc.Aweme`；emoji 只用于未登录绕过期间的官方/Lite。
 + (NSString *)replacementBundleIdentifier:(NSString *)bundleIdentifier;
+/// 纯计算：不含诊断日志。外部统一走 replacementBundleIdentifier:。
++ (NSString *)computeReplacementBundleIdentifier:(NSString *)bundleIdentifier;
 
 /// GF/Dtrait 抑制：官方包仅未登录绕过期间为 YES；数字分身在绕登录或登录会话内保持 YES，直到退出登录。
 + (BOOL)shouldApplyLoginNetworkCamouflage;

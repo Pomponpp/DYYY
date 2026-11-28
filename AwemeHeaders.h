@@ -872,6 +872,33 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 @interface AWEVersionUpdateWorkflow : NSObject
 @end
 
+// 41.3 版本更新的上下游（总控是上面的 AWEVersionUpdateManager）：
+//   Manager     负责发起检查
+//   Alert       负责判断是否该弹、并弹升级框（canShow 实际在这里，不在 Manager）
+//   Popup       负责最终显示对话框 / 信息面板
+@interface AWENewVersionAlertManager : NSObject
+- (void)checkAppNewVersion;
+- (void)checkAppNewVersionInhouse;
+- (void)checkAppNewVersionTestFlight;
+- (void)checkInhouseNewVersion;
+- (void)showAlertViewWithInfo:(id)info confirmAction:(id)confirm cancelAction:(id)cancel;
+@end
+
+@interface AWEVersionUpdateAlert : NSObject
+- (BOOL)canShow;
+- (BOOL)canShowWithUpgradeStatus;
+- (void)_showUpgradeModal;
+- (void)requestNewVersion;
+- (id)popup;
+@end
+
+@interface AWEVersionUpdatePopup : NSObject
+- (void)showDialog;
+- (void)p_showDialog;
+- (void)showInfoPanel;
+- (BOOL)isShowing;
+@end
+
 @interface AWEStoryProgressSlideView : UIView
 @property(nonatomic, strong, readonly) UIView *superview;
 @property(nonatomic, assign, getter=isHidden) BOOL hidden;

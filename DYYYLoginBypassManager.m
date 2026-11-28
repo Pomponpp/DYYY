@@ -320,6 +320,25 @@ static atomic_bool dyyyLoginBypassEnabled = false;
     return [self isLoginBypassEnabled] || dyyyLoginBypassPostLoginNetworkRestore;
 }
 
++ (BOOL)isAwemeVariantBundleIdentifier:(NSString *)bundleIdentifier {
+    if (![bundleIdentifier isKindOfClass:NSString.class]) {
+        return NO;
+    }
+    if (bundleIdentifier.length <= kDYYYOfficialAwemeBundleIdentifier.length) {
+        return NO;
+    }
+    if (![bundleIdentifier hasPrefix:kDYYYOfficialAwemeBundleIdentifier]) {
+        return NO;
+    }
+    // 官方家族里的正式变体（.beta / .internal / .lite）不算克隆，保持原样。
+    for (NSString *officialIdentifier in [self officialFamilyBundleIdentifiers]) {
+        if ([bundleIdentifier isEqualToString:officialIdentifier]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
 + (BOOL)isTargetBundleIdentifier:(id)value {
     if (![value isKindOfClass:NSString.class]) {
         return NO;
@@ -330,22 +349,11 @@ static atomic_bool dyyyLoginBypassEnabled = false;
             return YES;
         }
     }
-    return [self isNumericAwemeCloneBundleIdentifier:bundleIdentifier];
+    // 数字后缀（早期多开）与 emoji / 其它后缀（现行多开）都算目标。
+    return [self isNumericAwemeCloneBundleIdentifier:bundleIdentifier] ||
+           [self isAwemeVariantBundleIdentifier:bundleIdentifier];
 }
 
-+ (NSArray<NSString *> *)emojiSuffixes {
-    static NSArray<NSString *> *suffixes = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-      suffixes = @[
-          @"\U0001F60A", @"\U0001F60E", @"\U0001F914", @"\U0001F609", @"\U0001F60B", @"\U0001F60D", @"\U0001F970",
-          @"\U0001F618", @"\U0001F617", @"\U0001F619", @"\U0001F61A", @"\U0001F642", @"\U0001F917", @"\U0001F929",
-          @"\U0001F928", @"\U0001F9D0", @"\U0001F913", @"\U0001F607", @"\U0001F973", @"\U0001F60C", @"\U0001F60F",
-          @"\U0001F612", @"\U0001F643"
-      ];
-    });
-    return suffixes;
-}
 
 + (BOOL)shouldApplyLoginNetworkCamouflage {
     if ([self isNumericAwemeCloneProcess]) {
@@ -354,55 +362,72 @@ static atomic_bool dyyyLoginBypassEnabled = false;
     return [self shouldApplyEmojiBundleSpoof];
 }
 
-+ (NSMutableDictionary<NSString *, NSString *> *)replacementCache {
-    static NSMutableDictionary<NSString *, NSString *> *cache = nil;
+
+// 诊断：只在「替换结果确实变了」时打印，并按 from→to 去重。
+// bundleIdentifier 调用极频繁，全量打印会把日志刷爆。
+static void DYYYLogBundleReplacement(NSString *from, NSString *to) {
+    if (![from isKindOfClass:NSString.class] || ![to isKindOfClass:NSString.class]) {
+        return;
+    }
+    if ([from isEqualToString:to]) {
+        return;
+    }
+
+    static NSMutableSet<NSString *> *seenPairs = nil;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-      cache = [NSMutableDictionary dictionary];
-      [NSTimer scheduledTimerWithTimeInterval:60.0
-                                      repeats:YES
-                                        block:^(__unused NSTimer *timer) {
-                                          @synchronized(cache) {
-                                              [cache removeAllObjects];
-                                          }
-                                        }];
+      seenPairs = [NSMutableSet set];
     });
-    return cache;
+
+    NSString *key = [NSString stringWithFormat:@"%@|%@", from, to];
+    @synchronized (seenPairs) {
+        if ([seenPairs containsObject:key]) {
+            return;
+        }
+        [seenPairs addObject:key];
+    }
+    NSLog(@"[DYYY][绕登录] 包名替换 %@ → %@", from, to);
+}
+
+// 启动上下文：只打一次，用来看清抖音启动时到底是什么包名、开关是什么状态。
+static void DYYYLogLoginBypassContextOnce(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+      NSLog(@"[DYYY][绕登录] 启动包名=%@ 开关=%d postLogin=%d",
+            dyyyLoginBypassDefaultsDomainName ?: @"(未知)",
+            [DYYYLoginBypassManager isLoginBypassEnabled] ? 1 : 0,
+            dyyyLoginBypassPostLoginNetworkRestore ? 1 : 0);
+    });
 }
 
 + (NSString *)replacementBundleIdentifier:(NSString *)bundleIdentifier {
+    DYYYLogLoginBypassContextOnce();
+    NSString *replacement = [self computeReplacementBundleIdentifier:bundleIdentifier];
+    DYYYLogBundleReplacement(bundleIdentifier, replacement);
+    return replacement;
+}
+
++ (NSString *)computeReplacementBundleIdentifier:(NSString *)bundleIdentifier {
     if (![bundleIdentifier isKindOfClass:NSString.class] || ![self isTargetBundleIdentifier:bundleIdentifier]) {
         return bundleIdentifier;
     }
 
-    // 分身在绕登录或登录会话内映射为精确官方包名，不加 emoji。
-    if ([self isNumericAwemeCloneBundleIdentifier:bundleIdentifier]) {
-        return [self shouldMaintainCloneSessionIdentity] ? kDYYYOfficialAwemeBundleIdentifier : bundleIdentifier;
-    }
-
-    if (![self shouldApplyEmojiBundleSpoof]) {
-        return bundleIdentifier;
-    }
-
-    NSMutableDictionary<NSString *, NSString *> *cache = [self replacementCache];
-    @synchronized(cache) {
-        NSString *cachedValue = cache[bundleIdentifier];
-        if (cachedValue.length > 0) {
-            return cachedValue;
-        }
-
-        NSArray<NSString *> *suffixes = [self emojiSuffixes];
-        if (suffixes.count == 0) {
+    // ① 官方家族本身（含 .beta / .internal / .lite）：原样返回，绝不加后缀。
+    //
+    // 旧实现会把官方包名再加一个 emoji 当成"另一个多开"来躲冲突，
+    // 结果证书重签的官方包被改成了假多开，反而触发抖音的身份校验。
+    for (NSString *officialIdentifier in [self officialFamilyBundleIdentifiers]) {
+        if ([bundleIdentifier isEqualToString:officialIdentifier]) {
             return bundleIdentifier;
         }
-
-        NSString *suffix = suffixes[arc4random_uniform((uint32_t)suffixes.count)];
-        NSString *replacement = [bundleIdentifier stringByAppendingString:suffix];
-        if (replacement.length > 0 && cache.count <= 99) {
-            cache[bundleIdentifier] = replacement;
-        }
-        return replacement.length > 0 ? replacement : bundleIdentifier;
     }
+
+    // ② 官方包名的任何变体（数字后缀 / emoji 后缀 / 其它）：一律还原本体。
+    //    抖音现在只认精确的官方包名，任何后缀都会被判成改包版本。
+    if ([self isLoginBypassEnabled] || dyyyLoginBypassPostLoginNetworkRestore) {
+        return kDYYYOfficialAwemeBundleIdentifier;
+    }
+    return bundleIdentifier;
 }
 
 + (NSString *)headerValueByReplacingBundleIdentifier:(NSString *)value field:(NSString *)field {
@@ -451,10 +476,25 @@ static atomic_bool dyyyLoginBypassEnabled = false;
 
     NSString *updatedString = value;
     NSMutableArray<NSString *> *candidates = [NSMutableArray array];
-    if ([self shouldApplyEmojiBundleSpoof]) {
-        NSArray<NSString *> *officialIdentifiers = [self officialFamilyBundleIdentifiers];
-        if (officialIdentifiers.count > 0) {
-            [candidates addObjectsFromArray:officialIdentifiers];
+
+    // 候选只放「本进程真实包名」，不再把官方包名放进来。
+    //
+    // 旧实现把 officialFamilyBundleIdentifiers 全量塞进候选，
+    // 于是字符串里出现的官方包名也会被 replacementBundleIdentifier 处理，
+    // 结果被加上了 emoji —— 官方包凭空变成多开版。
+    NSString *realBundleIdentifier = [self realMainBundleIdentifier];
+
+    // 本进程就是官方包名时，整段替换没有任何意义，直接短路。
+    // 这同时保证证书重签 / TrollStore 装的官方包完全不受开关影响。
+    for (NSString *officialIdentifier in [self officialFamilyBundleIdentifiers]) {
+        if ([realBundleIdentifier isEqualToString:officialIdentifier]) {
+            return value;
+        }
+    }
+
+    if (realBundleIdentifier.length > 0) {
+        if ([self isTargetBundleIdentifier:realBundleIdentifier]) {
+            [candidates addObject:realBundleIdentifier];
         }
     }
     if ([self shouldMaintainCloneSessionIdentity]) {
