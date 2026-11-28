@@ -2243,31 +2243,6 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 - (NSString *)URL;
 - (void)tm_net_dropRequest;
 @end
-- (id)requestForJSONWithURL:(NSString *)url
-                     params:(id)params
-                     method:(NSString *)method
-           needCommonParams:(BOOL)needCommonParams
-                headerField:(id)headerField
-          requestSerializer:(Class)requestSerializerClass
-         responseSerializer:(Class)responseSerializerClass
-                 autoResume:(BOOL)autoResume
-                   callback:(id)callback;
-- (id)requestForJSONWithResponse:(NSString *)url
-                          params:(id)params
-                          method:(NSString *)method
-                needCommonParams:(BOOL)needCommonParams
-                     headerField:(id)headerField
-               requestSerializer:(Class)requestSerializerClass
-              responseSerializer:(Class)responseSerializerClass
-                      autoResume:(BOOL)autoResume
-                        callback:(id)callback;
-- (id)requestForBinaryWithResponse:(NSString *)url
-                            params:(id)params
-                            method:(NSString *)method
-                  needCommonParams:(BOOL)needCommonParams
-                       headerField:(id)headerField
-                          callback:(id)callback;
-@end
 
 @interface IESLiveFlowGuidanceAdView : UIView
 @end
