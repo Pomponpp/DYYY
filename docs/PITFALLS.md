@@ -144,3 +144,209 @@
 
 - 发布走标准 `commit → push`
 - 接手时先 `git fetch && git diff origin/main --stat` 判断工作区是否只是远程的影子
+
+---
+
+## 11. 运行时读类名：必须三级下探，不能用 `class_getName`
+
+**现象**：诊断包导出直接 `abort()`，崩溃在
+`objc_class::demangledName` → `copyGenericClassObjCName` → `swift::Demangle::failAssert`。
+另有表现：视图树里 25% 的类名读到乱码、17% 读到不可读字节。
+
+**根因两层**
+
+1. `class_getName` / `NSStringFromClass` / `class_getSuperclass` 都会触发
+   `installMangledNameForLazilyNamedClass`，进而进入 Swift demangler 的断言并 `abort()`。
+   **这是 C++ 层的终止，`@try/@catch` 抓不住。**
+2. 早先只做了两级下探：`class_rw_t + 24` 被当成 name，实际那是 `baseProperties`。
+   少了 `class_rw_ext_t` 这一层，读到的就是垃圾。
+
+**正确路径（iOS 16 / objc4 实测）**
+
+```
+class_t
+  isa(0) superclass(8) cache(16~31) bits(32)
+    bits & ~0x7  → class_rw_t *
+      class_rw_t: ro_or_rw_ext 在 +8
+        bit0 == 1  → 真身是 class_rw_ext_t *
+                       class_rw_ext_t + 0 = class_ro_t *
+        bit0 == 0  → 直接是 class_ro_t *
+          class_ro_t + 24 = name（C 字符串）
+```
+
+**规则**
+
+- 只允许直接读内存取类名，禁止任何 ObjC/Swift 的取名 API
+- 读到名字后做严格校验：长度 1~64、首字符是字母或下划线、全部字节落在 `0x21~0x7e`、指针在用户空间
+- 校验不过就显示 `(lazy in <祖先类>)` 这类占位，**不要退回 `NSStringFromClass`**
+
+---
+
+## 12. 不要拿 Unicode 符号当图标
+
+**现象**：设置浮窗的 `⚙` 透明度怎么调都"没反应"。
+
+**根因**：真机上 `U+2699` 落到彩色符号字形，颜色由系统决定。
+截图取色实测是 `RGB(169,173,173)` 的偏青灰，不是白色。
+`NSForegroundColorAttributeName` 完全失效，`alpha` 只让整体轻微变淡。
+
+**规则**
+
+- 图标用 SF Symbol + `imageWithRenderingMode:AlwaysTemplate` + `tintColor`
+- 透明度直接落在 `view.alpha`（100% 生效的通道），不要指望字形的前景色
+- `alpha <= 0.01` 的视图不接收触摸，可调透明度的控件要留安全下限
+
+---
+
+## 13. `opaque` 配透明底 = 渲染成黑块
+
+**现象**：评论区开了毛玻璃，用户名 / 时间那一行仍然是黑底。
+
+**根因**：这些 label 自带实色 `backgroundColor` **且** `opaque = YES`。
+只把 `backgroundColor` 改成 clear，`opaque` 还在，图层就会渲染成黑块。
+
+**规则**
+
+三项一起接才稳，只在 `layoutSubviews` 里清一次会被 ListKit 复用重绘写回：
+
+```objc
+- (void)setBackgroundColor:(UIColor *)color {
+    %orig(color);
+    if (开毛玻璃 && color && CGColorGetAlpha(color.CGColor) > 0.01) {
+        %orig([UIColor clearColor]);
+        self.opaque = NO;
+    }
+}
+- (void)setOpaque:(BOOL)opaque {
+    %orig(开毛玻璃 ? NO : opaque);
+}
+- (void)layoutSubviews { %orig; /* 复查一遍 */ }
+```
+
+---
+
+## 14. 类型编码里的 `@?` 拿不到 block 签名
+
+**现象**：`addRequestFilterBlock:` 的类型编码是 `v24@0:8@?16`，
+只知道"收一个 block"，无法写拦截逻辑。
+
+**根因**：`@?` 只表示参数是 block，block 自己的参数表不在方法类型编码里。
+
+**解法**：block 的完整签名在它自己的 descriptor 里，只读不执行：
+
+```objc
+struct BlockLayout { void *isa; int32_t flags; int32_t reserved; void *invoke; struct Descriptor *descriptor; };
+struct Descriptor { unsigned long reserved, size; void *copy, *dispose; const char *signature; };
+// flags 的 1<<30 位 = BLOCK_HAS_SIGNATURE
+```
+
+实测输出：
+
+```
+addRequestFilterBlock:   v16@?0@"TTHttpRequest"8
+addResponseFilterBlock:  v40@?0@"TTHttpRequest"8@"TTHttpResponse"16@24@"NSError"32
+```
+
+---
+
+## 15. 头文件里 `@end` 提前 = 孤儿方法
+
+**现象**：编译报 `missing context for method declaration` 和
+`'@end' must appear in an Objective-C context`。
+
+**根因**：`@interface` 先写了 `@end`，后面的方法声明掉到了框外，
+末尾又多出一个悬空的 `@end`。
+
+**规则**
+
+- 改头文件时先确认方法都在 `@interface … @end` 之间
+- 自检时统计 `@interface + @protocol` 与 `@end` 的数量，**别漏算 `@protocol`**
+- 逐行栈追踪比数数量更可靠：遇到未闭合的会直接点名
+
+---
+
+## 16. 详情表不自己实现 `setFrame:`，继承基类
+
+**现象**：在 `AWEAwemeDetailTableView` 上 hook `setFrame:` 收不到任何调用。
+
+**根因**：详情表没有自己实现 `setFrame:`，用的是基类 `AWEFeedDataSafeTableView` 的实现。
+Logos 对"类未实现的方法"做 hook 时，可能改到父类实现（波及所有子类），也可能根本没装到正确的类。
+
+**规则**
+
+- 出口拦截装在基类 `AWEFeedDataSafeTableView`，不要装子类
+- 判断某个方法是不是本类实现的，先查二进制方法表，不要靠猜
+
+---
+
+## 17. 判定 hook 失效前，先排除假阳性
+
+**现象**：离线扫描报告"45 个 hook 方法在二进制里不存在"，
+但其中一大半功能实际是正常的。
+
+**根因四类**
+
+1. **`%new` 方法**：我们自己加的，本来就不在二进制里
+2. **继承方法**：`layoutSubviews` / `setHidden:` 等在父类，本类方法表查不到
+3. **分类方法**：实现写在 category 里，索引没合并
+4. **Swift 类**：运行时是 mangled 名，用点号名查不到
+
+**规则**
+
+- 判定"失效"前，先沿继承链向上查，再查 category，再试 mangled 名
+- 最可信的是运行时数字（hook 生效数 / 期望数），不是离线扫描
+- 离线扫描只用来缩小范围，不能直接当修复清单
+
+---
+
+## 18. Logos 适配机制的四条硬规则
+
+- **`#define` 宏不能用于 `%hook` / `%init`**。logos.pl 在 cpp 宏展开之前解析，
+  会生成 `objc_getClass("DYYY_T_XXX")`，运行时查不到，整批 hook 挂空。
+  动态类名唯一可行方式：`%group` + `%init(Group, Placeholder = runtimeClass)`。
+- `%group` 与 `%init` **必须同文件**；`%init` 的占位符必须与紧随其后的 `%hook` 标识符完全一致。
+- Swift 类在运行时注册为**点号形式**（`Module.Class`）；mangled（`_TtC…`）需解析后才能查。
+  查找顺序：点号名 → 下划线名 → mangled。
+- **hook 生效数不能靠方法名前缀猜**（不同 theos generator 格式不同）。
+  正确做法：判断 `method_getImplementation` 是否落在本 dylib 的 `__TEXT` 段，
+  并且必须收窄到目标类，否则会把自有方法算进去。
+
+---
+
+## 19. 全屏几何是冻结区
+
+以下结论经过 #61–#77 共 17 版验证。**不要为了"优雅"重构这套机制。**
+
+- 四条机制：表高唯一写入通道 / 七入口同源 / 行高只回答 / 容器钉满
+- 详情表的写入全走基类 `AWEFeedDataSafeTableView.setFrame:`
+- 行高查询点**不决定建行**（无条件答满视口无效）
+- 落点计算与表撑高**不能同一入口抢跑**（二选一必错）
+- 「点 A 弹 B」= 满视口落点体系 + 旧行高 cell 残留混在同 offset，对齐要在翻页入口做
+
+---
+
+## 20. 类名变更记录（41.0 → 41.1，41.3 需重新核对）
+
+| 功能 | 41.0 类名 | 41.1 现状 |
+|---|---|---|
+| 文案容器 | `AWEPlayInteractionDescriptionScrollView` | 移除 → 用 `AWEPlayInteractionDescriptionLabel`（往上两层是容器） |
+| 图文图片视图 | `BDMultiContentContainer.ImageContentView` | 只剩 mangled `_TtC23BDMultiContentContainer16ImageContentView` |
+| 评论商品位 | `AWECommentPanelHeaderSwiftImpl…View` | 迁移到 `AWECommentCommerceSwiftImpl` 模块 |
+| 长按菜单「分享给朋友」 | `AWEIMCommentShareTableViewCell` | `AWEIMShareImpl.ShareCommentHorizontalSectionViewModel` |
+| 招财猫 | `AWELuckyCatBannerView` | 限时活动，未注册；新方案 `AITXBridgeUgLuckycatShowLottieAsBanner` |
+
+> **41.3 已再次变动**（2026-11 月实测）：`AWEInnerNotificationWindow` 只剩窗口基础方法、
+> `TTNetworkManager` 的 `requestFor*` 全部移除、`AWEFamiliarNavView` 的整栏结构变化。
+> 上表只作历史参考，不要直接套用。
+
+---
+
+## 21. 其他零散但会踩的坑
+
+- 扳手挂载**不能**放进 `DYYYSettingsGesture` group（那个 group 受开关守卫，开关关着就不挂）
+- UIButton 点击必须 `addTarget:action:forControlEvents:`，手写 `touchesEnded` 不可靠
+- 闪退排查优先级：`.ips` 崩溃报告 > 运行日志 > 截图
+- `UIAlertController` 在场时 `topPresenter` 会拿到菜单自身 —— handler 里要先 dismiss 再动作
+- 后台 dispatch block 里抛的异常，调用方 `@try` 包不住 —— 后台写入必须自己 `@try`
+- 浮层窗口 `canBecomeKeyWindow` 返回 NO，所以不能靠它拿键盘焦点；
+  系统 UI 一律从 App 侧的宿主控制器 present，不要从浮层控制器 present

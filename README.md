@@ -4,18 +4,20 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-iOS%2014.0%2B-black?style=flat&labelColor=black" />
-  <img src="https://img.shields.io/badge/App-%E6%8A%96%E9%9F%B3%2041.1.0-black?style=flat&labelColor=black" />
+  <img src="https://img.shields.io/badge/App-%E6%8A%96%E9%9F%B3%2041.3.0-black?style=flat&labelColor=black" />
 </p>
 
 # DYYY
 
-适用于调整抖音 UI 的 Tweak，仅测试当前最新版 **抖音 41.1.0**（其他版本无测试，不保证功能可行性）。  
-**仅供学习交流，禁止用于商业用途。**
+适用于调整抖音 UI 的 Tweak，仅适配 **抖音 41.3.0**，不做旧版维护。  
+**仅供学习交流，禁止用于任何商业用途，请在下载后 24 小时内自行删除。**
 
 本地 UI 修订在抖音 40.7.0 上的局部回归结果、构建命令及限制见 [布局回归记录](tests/README.md)。
 
 ## 目录
 - [功能亮点](#功能亮点)
+- [接手后新增](#接手后新增)
+- [接手后维护](#接手后维护)
 - [使用方式](#使用方式)
 - [贡献者](#贡献者)
 - [远程配置](#远程配置)
@@ -33,6 +35,30 @@
 - 隐藏推荐应用下载、消息星光商城、我的页头像加号与 AI 创作、评论收藏及直播伴侣提示
 - 推荐流朋友视频过滤
 - 显示完整互动数，保存媒体时可附带作者、链接、文案和发布时间
+
+## 接手后新增
+
+以下能力由 [Pomponpp](https://github.com/Pomponpp) 接手后从零实现，原版不具备：
+
+- **完整诊断系统**：扳手浮窗一键导出诊断包，含视图树（真实类名 / frame / 约束 / 图层）、截图、崩溃记录、hook 健康度与兼容审计；导出前可关闭分项排查，用来二分定位问题
+- **浮窗透明度可调**：20–100% 实时生效，设置持久保存
+- **诊断卡片透明度可调**：0–100% 实时生效
+- **长按扳手复位**：界面偶发被灰蒙版盖住、只剩扳手能点时，长按扳手 2 秒即可恢复，不必重启
+
+## 接手后维护
+
+以下功能原版已具备，在 41.3 上失效后重新适配或修复：
+
+| 功能 | 修复内容 |
+|---|---|
+| 详情页行高 | 表按 926 滚、cell 按 843 排造成的错位与进度条跳动 |
+| 全屏 | 首页 / 详情 / 清屏 / 图文四类页面的几何接管 |
+| 保存他人头像 | 41.3 下载权限入口变更后的适配 |
+| 评论区毛玻璃 | 适配 + 清理用户名/时间一行的实色底（黑底） |
+| 通知栏毛玻璃 | 原挂载点失效，改挂内容容器 |
+| 隐私记录拦截 | 网络层改为请求过滤器机制后的重新适配 |
+| 头像隐藏 / 头像加号 / 朋友日常 / 推荐下载 | 各入口类的 41.3 适配 |
+| 诊断包导出 | Swift demangler 断言崩溃、导出后界面被灰蒙版盖住 |
 
 ## 使用方式
 - 打开抖音后 **双指长按** 进入设置
@@ -79,6 +105,10 @@
   <tr>
     <td align="center"><a href="https://github.com/plplpmmmmh"><img src="https://github.com/plplpmmmmh.png?size=120" width="100px;" height="100px;" alt="plplpmmmmh"/></a><br /><sub><b>plplpmmmmh</b></sub></td>
     <td align="center"><a href="https://github.com/zooah212"><img src="https://github.com/zooah212.png?size=120" width="100px;" height="100px;" alt="zooah212"/></a><br /><sub><b>zooah212</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/HierarchThurs"><img src="https://github.com/HierarchThurs.png?size=120" width="100px;" height="100px;" alt="HierarchThurs"/></a><br /><sub><b>HierarchThurs</b></sub></td>
+    <td align="center"><a href="https://github.com/Pomponpp"><img src="https://github.com/Pomponpp.png?size=120" width="100px;" height="100px;" alt="Pomponpp"/></a><br /><sub><b>Pomponpp</b></sub></td>
   </tr>
 </table>
 

@@ -92,27 +92,35 @@ DYYYClassRegistry             启动自检（关键类存在性 → 日志报告
 DYYYDiagnostics               运行日志（append/rotate/cleanup/export/audit）
 ```
 
-### 2.3 诊断子系统 `DYYYDiag/`（21 文件 / 208KB）
+### 2.3 诊断子系统 `DYYYDiagnostics*`（5 组 / 10 文件 / 约 166KB）
+
+已从早期的 `DYYYDiag/` 多文件结构收敛为按职责分组的五组：
 
 ```
-DKDYYYBridge      桥接层（DYYY ↔ 诊断）
-DKShim            依赖打桩
-Debug/DKDebugCapture    视图树/layer/VC 树快照
-Debug/DKDebugExport     诊断包打包（日志+快照+状态+截图）
-Debug/DKDebugInspector  扳手浮窗 / 菜单 / 触发
-Debug/DKAudioProbe      音频探针
-Debug/DKTabBarProbe     底栏探针
-Debug/DKGlassGuard      液态玻璃守卫
-FLEX/DKClassDump        类方法/属性 dump
-FLEX/DKZipWriter        零依赖 zip
-Shared/DKKeys/DKUtils   常量与工具
+DYYYDiagnosticsCore      浮窗开关、透明度、类名直读、日志缓冲、崩溃信号
+DYYYDiagnosticsCapture   视图树/layer 树/VC 链、截图、约束与几何采集
+DYYYDiagnosticsExport    诊断包打包、README、页面文件、兼容审计
+DYYYDiagnosticsCompat    目标类命中审计、hook 健康度统计
+DYYYDiagnosticsOverlay   扳手浮窗、自绘菜单面板、导出流程编排
 ```
+
+关键实现约定：
+
+- **类名必须直读运行时内存**，不能用 `class_getName` / `NSStringFromClass` / `class_getSuperclass`。
+  这三个都会触发 Swift 惰性命名安装，进而进入 demangler 断言并 `abort()`，且 `@try` 抓不住。
+  正确路径是三级下探：`class_t` → `bits` → `class_rw_t`/`class_rw_ext_t` → `class_ro_t` → name。
+- **日志走内存环形缓冲**（800 行），导出时一次性落盘。不要每条日志开-写-关文件。
+- **菜单面板自绘**，不走 `presentViewController`。在浮层控制器上 present 系统 UI 会导致
+  键盘焦点缺失、分享面板卡死，并且残留的 `presentedViewController` 会让浮层整窗接管触摸
+  （表现为「界面被灰蒙版盖住、只剩扳手能点」）。
+- **长按扳手 2 秒**可强制复位浮层（清面板 / dismiss 残留 modal / 清导出忙标记 / 刷新窗口），
+  用于灰蒙版状态下自救，不必重启抖音。
 
 ### 2.4 业务与工具
 
 ```
 DYYYManager(+Scheduler)   下载/保存/合成/ZIP/相册（业务编排层）
-DYYYUtils                 无状态工具（含 dumpAllWindowsViewTreeToFile:）
+DYYYUtils                 无状态工具（毛玻璃、视图树、颜色、路径、block 签名读取）
 DYYYSettingsHelper        设置依赖、入口查找、协议弹窗
 CityManager               IP 属地（GeoNames + 本地映射）
 DYYYTargets.h             抖音目标类名集中定义
@@ -169,25 +177,19 @@ tools/                    类名采集脚本
 
 ## 5. 待办
 
-`TASKS.md` 最后更新停在 **#87（2026-11-13）**，而当前已到 **#120**，两者不同步。以本节为准：
+**当前待办以 `TASKS.md` 为准**，本节只保留长期结构性项。
 
-### P1 · 隐藏评论分享（未完成）
-- 现象：长按评论 → 分享面板「分享给朋友」栏仍在
-- 已定位：该栏由 `AWEIMShareImpl.ShareCommentHorizontalSectionViewModel` 驱动，**不走** `CommentLongPressPanelNormalSectionViewModel`
-- 修法：`%group` + `%init` 动态绑定该 Swift 类，开关开启时隐藏整栏
-- 最新进展：已在试「从 cell model 取数」的路径（见 `91a86ba` 提交说明）
-
-### P2 · 群聊视频进度条异常（信息不足）
-- 需要：异常时的截图、关掉「显示进度时长」是否复现、关掉「清除进度条黑线」是否复现
-
-### P3 · 首页个别视频画面跳动（罕见）
-- 仅个别视频复现，需长时间观察
+> 历史更正：本节此前记录的「P1 · 隐藏评论分享（未完成）」已经实现。
+> 代码在 `DYYY.xm`：`DYYYCommentShareDiagGroup` 把
+> `ShareCommentHorizontalSectionViewModel` 的 `sectionTotalHeight` 归零，
+> `DYYYCommentShareCellDiagGroup` 配合处理 cell 内容层（透明 + 裁剪），
+> 两组都在 `%ctor` 里 `%init` 动态绑定。三个阶段的演进过程写在代码注释里。
 
 ### 结构性待办
-- [ ] `TASKS.md` 与实际版本对齐（现落后 33 个版本）
 - [ ] `tests/` 三个单测 + `scripts/check_compat.sh` 接进 CI
 - [ ] 巨石 `DYYY.xm` 继续拆分（已拆 9 个 `DYYYHooks*.xm`，还剩主体）
-- [ ] 发布流程从"API 直推"改为标准 git 流程
+- [ ] 发布流程的 12 小时冷却机制会让自动发布全部跳过，目前靠手动 `workflow_dispatch` 补发
+- [ ] 剩余失效 hook 核实：多数为假阳性（方法在分类或父类里），暂不影响功能
 
 ---
 
@@ -242,11 +244,11 @@ CI（`.github/workflows/build.yml`）：
 
 ## 9. 接手第一周建议
 
-1. 读 `AGENTS.md`（工程约定）+ `PROJECT_MAP.md`（家底档案）+ 本文件
+1. 读 `AGENTS.md`（工程约定）+ 本文件 + `docs/PITFALLS.md`（踩坑清单，共 21 条）
 2. `git fetch && git diff origin/main --stat` 确认工作区与远程一致
 3. `./scripts/check_compat.sh` 对着目标抖音版本跑一遍，拿到当前基线
 4. 找一个低风险开关改一行 → 走完整链路（编译 → 注入 → 真机 → 回滚），熟悉流程
-5. 再动 P1
+5. 再动 `TASKS.md` 里的待办
 
 ---
 
@@ -309,11 +311,37 @@ CI（`.github/workflows/build.yml`）：
 
 ## 11. 关联资源（不在本仓库内）
 
+> 这些文件体积大或含本机路径，**不进 git**。迁移机器时按本表重新准备，而不是复制仓库。
+
+### 11.1 抖音砸壳二进制（兼容扫描的唯一输入）
+
+| 项 | 值 |
+|---|---|
+| 路径 | `C:\Users\Administrator\Documents\deepseek-harness\default-workspace\ipa41\AwemeCore` |
+| 体积 | 1,051,394,160 字节（约 1.05 GB） |
+| 来源 | 抖音 41.1.0 IPA 的 `Payload/Aweme.app/Frameworks/AwemeCore.framework/AwemeCore` |
+| 加密状态 | 已脱壳（`cryptid=0`），类名明文，可直接 grep |
+| 用途 | `scripts/check_compat.sh` 与 `tools/objcdump.py` 的输入 |
+| 重建方法 | `unzip -j "抖音_41.1.0.ipa" "Payload/*.app/Frameworks/AwemeCore.framework/AwemeCore"` |
+
+> 当前实测设备跑的是 41.3.0，分析用索引在 `.dyyy_compat/idx.json`（137,681 个类）。
+> 两者版本不同，类名/方法存在性必须按 41.3 重新验证，不要直接套用 41.1 的结论。
+
+### 11.2 抖音框架集合
+
+| 项 | 值 |
+|---|---|
+| 路径 | `C:\Users\Administrator\Documents\deepseek-harness\default-workspace\fw\` |
+| 体积 | 约 1.1 GB |
+| 内容 | `AWEExtensionsFramework` / `AWESearchFramework` / `AwemeCore` / `ByteRtsEngineKit` / `EffectSDKFramework` / `OmniStream` / `RTCLive` / `RTCLiveNICOExtension` / `RTCLiveScreenCapturer` / `AudioXAAC` |
+| 用途 | 目标类不在 `AwemeCore` 里时，到这些 Framework 二次查找 |
+| 重建方法 | 从 IPA 的 `Frameworks/` 目录整包解出 |
+
+### 11.3 其他历史资源
+
 | 资源 | 位置 | 说明 |
 |---|---|---|
-| 抖音 41.1.0 AwemeCore（1.05GB） | `C:\Users\Administrator\Documents\deepseek-harness\default-workspace\ipa41\AwemeCore` | 砸壳二进制，兼容扫描用 |
-| 抖音框架集合（1.1GB） | 同目录 `fw\` | 各 Framework 二进制 |
-| 旧工作副本（含 `.git` 历史） | 同目录 `DYYY_src\` | 内容与远程一致，可删 |
-| 上图 / 发布脚本 | 同目录 `publish.sh` `push.sh` `push_v115.sh` | 历史机制证据，凭证已失效 |
+| 旧工作副本（含 `.git` 历史） | `...\default-workspace\DYYY_src\` | 内容与远程一致，可删 |
+| 上图 / 发布脚本 | `...\default-workspace\publish.sh` `push.sh` `push_v115.sh` | 历史机制证据，凭证已失效 |
 
 > 上述路径仅作记录，本仓库不引用、不依赖它们。

@@ -4324,9 +4324,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     aboutItem.cellTappedBlock = ^{
       [DYYYSettingsHelper showAboutDialog:@"关于DYYY"
                                   message:@"版本: " DYYY_VERSION @"\n\n"
-                                          @"感谢使用DYYY\n\n"
                                           @"感谢huami开源\n\n"
-                                          @"@PomPon基于DYYY维他版二次开发\n\n"
                                           @"感谢huami group中群友的支持赞助\n\n"
                                           @"Telegram @huamidev\n\n"
                                           @"Telegram @vita_app\n\n"
