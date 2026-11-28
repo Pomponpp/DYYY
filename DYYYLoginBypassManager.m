@@ -363,48 +363,8 @@ static atomic_bool dyyyLoginBypassEnabled = false;
 }
 
 
-// 诊断：只在「替换结果确实变了」时打印，并按 from→to 去重。
-// bundleIdentifier 调用极频繁，全量打印会把日志刷爆。
-static void DYYYLogBundleReplacement(NSString *from, NSString *to) {
-    if (![from isKindOfClass:NSString.class] || ![to isKindOfClass:NSString.class]) {
-        return;
-    }
-    if ([from isEqualToString:to]) {
-        return;
-    }
-
-    static NSMutableSet<NSString *> *seenPairs = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-      seenPairs = [NSMutableSet set];
-    });
-
-    NSString *key = [NSString stringWithFormat:@"%@|%@", from, to];
-    @synchronized (seenPairs) {
-        if ([seenPairs containsObject:key]) {
-            return;
-        }
-        [seenPairs addObject:key];
-    }
-    NSLog(@"[DYYY][绕登录] 包名替换 %@ → %@", from, to);
-}
-
-// 启动上下文：只打一次，用来看清抖音启动时到底是什么包名、开关是什么状态。
-static void DYYYLogLoginBypassContextOnce(void) {
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-      NSLog(@"[DYYY][绕登录] 启动包名=%@ 开关=%d postLogin=%d",
-            dyyyLoginBypassDefaultsDomainName ?: @"(未知)",
-            [DYYYLoginBypassManager isLoginBypassEnabled] ? 1 : 0,
-            dyyyLoginBypassPostLoginNetworkRestore ? 1 : 0);
-    });
-}
-
 + (NSString *)replacementBundleIdentifier:(NSString *)bundleIdentifier {
-    DYYYLogLoginBypassContextOnce();
-    NSString *replacement = [self computeReplacementBundleIdentifier:bundleIdentifier];
-    DYYYLogBundleReplacement(bundleIdentifier, replacement);
-    return replacement;
+    return [self computeReplacementBundleIdentifier:bundleIdentifier];
 }
 
 + (NSString *)computeReplacementBundleIdentifier:(NSString *)bundleIdentifier {
