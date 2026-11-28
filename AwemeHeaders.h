@@ -2234,6 +2234,15 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 - (BOOL)addPreRequestFilterObject:(id)object;
 - (BOOL)addRequestFilterObject:(id)object;
 - (BOOL)addResponseFilterObject:(id)object;
+@end
+
+// 抖音的 HTTP 请求对象。41.3 起网络拦截只能挂在请求过滤器上，
+// 过滤器回调拿到它，调 tm_net_dropRequest 即丢弃该请求。
+@interface TTHttpRequest : NSObject
+- (NSString *)tm_net_url;
+- (NSString *)URL;
+- (void)tm_net_dropRequest;
+@end
 - (id)requestForJSONWithURL:(NSString *)url
                      params:(id)params
                      method:(NSString *)method

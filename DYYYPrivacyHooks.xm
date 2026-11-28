@@ -1,6 +1,5 @@
 #import "AwemeHeaders.h"
 #import "DYYYPrivacyRecordUploadGuard.h"
-#import "DYYYUtils.h"
 
 // 抖音 39.1.0 访问他人主页时会由详情组件直接上传访客记录
 %hook AWEProfileUserDetailComponent
@@ -113,121 +112,64 @@ static BOOL DYYYTryBlockPrivacyNetworkRequest(NSString *URLString, id completion
 
 %end
 
-// ===== 41.3 网络拦截探测（临时探针，只读不改行为）=====
+// ===== 41.3 网络拦截（挂在请求过滤器上）=====
 //
-// TTNetworkManager 的三个 requestFor* 入口已被删除，改成过滤器注册机制。
-// 二进制只能证明「这些方法收一个 block」（类型编码 v24@0:8@?16），
-// 拿不到 block 自己的参数表，所以无法写真正的拦截判断。
+// 旧的三条 requestFor* 入口在 41.3 已被整体移除，网络层改成过滤器注册机制：
+//   -[TTNetworkManager addRequestFilterBlock:(void (^)(TTHttpRequest *))block]
+// 运行期采到的 block 签名是 v16@?0@"TTHttpRequest"8，即回调只带一个请求对象。
 //
-// 这里挂只读探针：注册时把 block 的完整签名打进日志。
-// 签名来自 Block_descriptor->signature（见 DYYYUtils blockSignature:），
-// 只读字符串，不执行 block、不改任何返回值，也不会让抖音崩溃。
+// 丢弃能力来自请求对象自身：
+//   -[TTHttpRequest tm_net_dropRequest]   （v16@0:8，无参，调用即丢弃）
 //
-// 探针不做开关门控：只在过滤器注册时触发，一个进程内同类签名最多打一次，
-// 日志量极小。这样不需要新增设置项，装上就能采到数据。
-// 探测完成、换成真正的拦截实现后，这一整块应当删除。
-static void DYYYProbeNetworkFilterBlock(NSString *api, id block) {
-    NSString *signature = [DYYYUtils blockSignature:block];
-    NSString *key = [NSString stringWithFormat:@"%@|%@", api, signature ?: @"(无签名)"];
+// 做法：抖音第一次注册过滤器时，顺手把我们的过滤器也注册进去。
+// 之后每个请求都会经过这里，命中隐私上报 URL 就 drop，其余原样放行。
+//
+// 防递归：我们注册自己时也会重新进入本 hook。用 DYYYInstallingPrivacyFilter
+// 标记挡住第二次进入，避免无限递归（也避免 dispatch_once 里自调用造成死锁）。
 
-    static NSMutableSet<NSString *> *loggedKeys = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        loggedKeys = [NSMutableSet set];
-    });
-
-    BOOL isNew = NO;
-    @synchronized (loggedKeys) {
-        if (![loggedKeys containsObject:key]) {
-            [loggedKeys addObject:key];
-            isNew = YES;
-        }
-    }
-    if (!isNew) {
-        return;
-    }
-
-    NSLog(@"[DYYY][net-probe] %@ signature=%@", api, signature ?: @"(无签名)");
-}
+static BOOL DYYYInstallingPrivacyFilter = NO;
 
 %hook TTNetworkManager
 
 - (void)addRequestFilterBlock:(id)block {
-    DYYYProbeNetworkFilterBlock(@"addRequestFilterBlock:", block);
     %orig;
-}
 
-- (void)addResponseFilterBlock:(id)block {
-    DYYYProbeNetworkFilterBlock(@"addResponseFilterBlock:", block);
-    %orig;
-}
-
-- (BOOL)addPreRequestFilterObject:(id)object {
-    DYYYProbeNetworkFilterBlock(@"addPreRequestFilterObject:", object);
-    return %orig;
-}
-
-- (BOOL)addRequestFilterObject:(id)object {
-    DYYYProbeNetworkFilterBlock(@"addRequestFilterObject:", object);
-    return %orig;
-}
-
-- (BOOL)addResponseFilterObject:(id)object {
-    DYYYProbeNetworkFilterBlock(@"addResponseFilterObject:", object);
-    return %orig;
-}
-
-// 41.3 实测：以下三个 request 入口在二进制里已全部不存在。
-// TTNetworkManager 现在的请求入口换成了过滤器机制：
-//   addRequestFilterBlock: / addResponseFilterBlock:
-//   addPreRequestFilterObject: / addRequestFilterObject: / addResponseFilterObject:
-//   setEnableReqFilter: / enableApiHttpIntercept
-// 其中 addRequestFilterBlock: 的类型编码是 v24@0:8@?16 —— 只知道收一个 block，
-// 拿不到 block 自身的参数表，离线无法确定签名，需要真机探测后才能重新适配。
-//
-// 这段保留是为了留住原有判断逻辑（URL 匹配 + 回调拦截）作为适配时的参考，
-// 它挂不上任何方法，不会影响运行；要恢复隐私网络拦截需另立一项重做。
-
-- (id)requestForJSONWithURL:(NSString *)url
-                     params:(id)params
-                     method:(NSString *)method
-           needCommonParams:(BOOL)needCommonParams
-                headerField:(id)headerField
-          requestSerializer:(Class)requestSerializerClass
-         responseSerializer:(Class)responseSerializerClass
-                 autoResume:(BOOL)autoResume
-                   callback:(id)callback {
-    if (DYYYTryBlockPrivacyNetworkRequest(url, callback)) {
-        return nil;
+    // 这是我们自己注册那一次的递归进入，抖音已经把 block 收下了，直接返回
+    if (DYYYInstallingPrivacyFilter) {
+        return;
     }
-    return %orig;
-}
 
-- (id)requestForJSONWithResponse:(NSString *)url
-                          params:(id)params
-                          method:(NSString *)method
-                needCommonParams:(BOOL)needCommonParams
-                     headerField:(id)headerField
-               requestSerializer:(Class)requestSerializerClass
-              responseSerializer:(Class)responseSerializerClass
-                      autoResume:(BOOL)autoResume
-                        callback:(id)callback {
-    if (DYYYTryBlockPrivacyNetworkRequest(url, callback)) {
-        return nil;
+    // 两个隐私开关都没开就不注册，避免每个请求都白跑一次 URL 匹配
+    if (![DYYYPrivacyRecordUploadGuard isProfileVisitRecordUploadDisabled] &&
+        ![DYYYPrivacyRecordUploadGuard isAwemeViewRecordUploadDisabled]) {
+        return;
     }
-    return %orig;
-}
 
-- (id)requestForBinaryWithResponse:(NSString *)url
-                            params:(id)params
-                            method:(NSString *)method
-                  needCommonParams:(BOOL)needCommonParams
-                       headerField:(id)headerField
-                          callback:(id)callback {
-    if (DYYYTryBlockPrivacyNetworkRequest(url, callback)) {
-        return nil;
+    static BOOL installed = NO;
+    if (installed) {
+        return;
     }
-    return %orig;
+    installed = YES;
+
+    void (^privacyFilter)(TTHttpRequest *) = ^(TTHttpRequest *request) {
+        if (!request) {
+            return;
+        }
+        NSString *url = [request tm_net_url];
+        if (url.length == 0) {
+            url = [request URL];
+        }
+        if (url.length == 0) {
+            return;
+        }
+        if ([DYYYPrivacyRecordUploadGuard shouldBlockURLString:url]) {
+            [request tm_net_dropRequest];
+        }
+    };
+
+    DYYYInstallingPrivacyFilter = YES;
+    [self addRequestFilterBlock:privacyFilter];
+    DYYYInstallingPrivacyFilter = NO;
 }
 
 %end
