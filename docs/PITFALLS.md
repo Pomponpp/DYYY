@@ -350,3 +350,87 @@ Logos 对"类未实现的方法"做 hook 时，可能改到父类实现（波及
 - 后台 dispatch block 里抛的异常，调用方 `@try` 包不住 —— 后台写入必须自己 `@try`
 - 浮层窗口 `canBecomeKeyWindow` 返回 NO，所以不能靠它拿键盘焦点；
   系统 UI 一律从 App 侧的宿主控制器 present，不要从浮层控制器 present
+
+---
+
+## 22. `hook 生效 630/738` 这个差值的具体构成（41.3 实测）
+
+诊断包的 `compat/hook-health.txt` 会显示「生效数 / 期望数」。差值来自 33 项
+在二进制方法表里查不到的 hook 目标，但**其中 21 项是假阳性，真失效只有 12 项**。
+
+先按下面三类排除，再决定要不要修——直接照着差值去「补 hook」会南辕北辙。
+
+### 22.1 假阳性：`%new` 方法（15 项）
+
+我们自己加的，本来就不在二进制里：
+
+```
+AWEAwemeModel                  contentFilter
+AWEPlayInteractionViewController buttonTouchDown: / buttonTouchUp: / speedButtonTapped:
+AWENormalModeTabBar            initializeOriginalTabBarHeight
+AWEAwemePlayVideoViewController / AWEDPlayerFeedPlayerViewController /
+AWEDPlayerViewController_Merge adjustPlaybackSpeed:（分别一份）
+AWELeftSideBarModel            filterModuleItems:
+AWEUserActionSheetView         applyBlurEffectAndWhiteText
+AFDPrivacyHalfScreenViewController  updateDarkModeAppearance
+AWEBaseListViewController      applyBlurEffectIfNeeded
+AWEProfileMentionLabel         handleLongPress:
+AWEPlayInteractionDescriptionLabel 三个手势方法
+AWEURLModel                    getDYYYSrcURLDownload
+AWEInnerNotificationWindow     applyBlurEffectToView: /
+                               clearBackgroundRecursivelyInView: /
+                               setLabelsColorWhiteInView: /
+                               setupBlurEffectForNotificationView
+```
+
+> **注意**：`%new` 标记与 `-` 之间可能有空行，用正则判断时不能只匹配相邻两行。
+> 其中 `AWEInnerNotificationWindow` 那 4 个方法名字很像 hook 目标，极易误判。
+
+### 22.2 假阳性：继承 / 运行时证明 / 用户实测 / 已有新签名（6 项）
+
+| 项 | 为何是假阳性 |
+|---|---|
+| `AppDelegate observeValueForKeyPath:ofObject:change:context:` | 继承自 NSObject |
+| `AWEElementStackView arrangedSubviews` | 继承自 UIStackView |
+| `AWENormalModeTabBar initializeOriginalTabBarHeight` | 日志里有 `Success!`，实际在生效 |
+| `AWEPlayInteractionDescriptionLabel` 三个手势 | 用户实测「文案长按正常」 |
+| `AWEUserServiceListener didFinishLogin:` | 已有 `didFinishLoginWithUid:` 接管 |
+| `AWEFeedViewCell setModel:` | 41.3 已改用 `configWithModel:` |
+
+### 22.3 真失效（12 项）
+
+**能对应到 DYYY 开关的（5 项）**
+
+| DYYY 开关 | 失效 hook |
+|---|---|
+| 启用双击打开菜单 / 启用双击打开评论 / 保存视频图片 | `AWEPlayInteractionViewController buttonTouchDown: buttonTouchUp: speedButtonTapped:` |
+| 启用首页全屏 / 隐藏底部私信回复 | `AWEIMFeedVideoQuickReplayInputViewController tableView:heightForRowAtIndexPath:` |
+| 启用屏蔽广告 | `AWEAwesomeSplashLiveCellAccessoryView ddExtraView` |
+| 隐藏朋友日常按钮 | `AWEFeedUnfollowFamiliarFollowAndDislikeView showUnfollowFamiliarView` |
+| 隐藏我的页发作品 | `AWEProfileTaskCardStyleListItemCell shouldShowPublishGuide` |
+
+**没有直接开关的（3 项）**
+
+| hook | 实际作用 |
+|---|---|
+| `AWEFeedContainerViewController aweme:currentIndexWillChange/DidChange` | 切视频时重挂清屏状态 |
+| `AWENormalModeTabBarGeneralPlusButton setImage:forState:` | 底栏加号自定义图标（`tab_plus.png`） |
+| `AWEIMCustomMenuComponent msg_showMenuForBubbleFrame...`（旧签名） | 新签名版本已接管 |
+
+### 22.4 结论
+
+**这 5 项对应开关的功能都实测正常**，说明有其他路径兜住，或差异小到察觉不到。
+所以这个差值**不需要逐项修复**，把它当作「统计噪音」看待即可。
+
+真正需要警惕的是差值**突然大幅变大**（比如从 108 跳到 200+），那才说明某个类整体
+被改名或移除，值得查。
+
+### 22.5 复算方法
+
+```python
+# 1. 从 .xm 提取 %hook 目标（多行签名必须拼接到 '{' 或 ';' 为止，否则只取到第一段）
+# 2. 对照 .dyyy_compat/idx.json 的 classes[类]['methods'] + cmethods
+# 3. 沿 super_in_file 链向上查；父类在库外时补 INHERITED 常见方法白名单
+# 4. 排除 %new（注意 %new 与 - 之间可能有空行）
+# 5. 剩下的才是候选；再人工排除 Swift 类、分类方法、已有新签名的旧方法
+```

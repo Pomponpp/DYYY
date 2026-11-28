@@ -23,9 +23,42 @@
 |---|---|---|
 | 1 | **时间线录制** | 100ms 采样互动层高度 / 进度条 y / 表高 / 底栏位置，抓「拖动瞬间」的变化。当前无活跃拖动类 bug，做了用不上 |
 | 2 | **标签过滤导出** | 导出前选关注标签，日志从 990 行缩到几十行。当前分步排查开关已能二分定位，价值下降 |
-| 3 | **剩余失效 hook 核实** | 离线扫描出 45 项「不存在」，实测证明多为假阳性（方法在分类/父类里）。需要用运行时数字交叉验证，不能当修复清单 |
-| 4 | **`tests/` 与 `check_compat.sh` 接进 CI** | 三个单测和兼容扫描脚本都能跑，一直没接进工作流 |
-| 5 | **拆分巨石 `DYYY.xm`** | 已拆出 9 个 `DYYYHooks*.xm`，主体仍然很大 |
+| 3 | **`tests/` 与 `check_compat.sh` 接进 CI** | 4 个单测（几何 / 行高策略 / 悬浮按钮 / 异步资源）都能独立编译运行，一直没接进工作流。**本机只有 C# 环境，没有 C 编译器**，所以只能放到 macOS runner 上跑 |
+| 4 | **拆分巨石 `DYYY.xm`** | 已拆出 9 个 `DYYYHooks*.xm`，主体仍然很大 |
+| 5 | **证书 / 注入检测绕过** | 见下方详述 |
+
+### 5 · 证书 / 注入检测绕过
+
+**现象**：用证书重签的抖音会提示「版本太旧」，无法登录。TrollStore 装官方包不受影响。
+
+**已定位**（41.3 二进制实测）：
+
+```
+ASSStaticInfoCollectorZZZX（40 方法）      静态信息采集
+  ├─ getCodeSignInfo                        读签名信息（TeamIdentifier / mobileprovision）
+  ├─ checkJB                                越狱检测
+  ├─ collectAllStaticData                   总入口
+  ├─ generateStaticInfo:                    打包上报
+  └─ getCurrentStaticInfoHash               防篡改哈希
+同族还有 25 个 ASS 前缀类（DynamicInfoCollector / PublicIPInfoCollector / NetworkCoordinator …）
+```
+
+`SecTask` / `TeamIdentifier` / `codesign` / `embedded.mobileprovision` / `entitlements`
+都出现在二进制字符串里；但没有 `SecStaticCode` / `SecCodeCopy` / `provisioning` 引用，
+说明不做本地代码签名校验——判定很可能在**服务端**。
+
+**卡在哪**：
+
+| 缺什么 | 怎么拿 |
+|---|---|
+| `getCodeSignInfo` 的实际返回结构 | 需要证书版设备跑只读探针 |
+| 官方签名的 TeamIdentifier | 从官方 IPA 的 `embedded.mobileprovision` 提取 |
+
+**推进条件**：找到用证书版且遇到「版本太旧」的用户，装只读探针版导一次诊断包。
+探针只打印返回类型（走三级下探取类名，不用 `class_getName`），不改任何行为。
+
+**另需注意**：抖音也会扫 dyld 镜像（`_dyld_image_count` 有 4 处引用）。
+证书版若同时注入 dylib，是两个问题叠加，只解决签名可能不够。
 
 ---
 
