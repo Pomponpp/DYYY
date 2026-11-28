@@ -320,6 +320,26 @@ static atomic_bool dyyyLoginBypassEnabled = false;
     return [self isLoginBypassEnabled] || dyyyLoginBypassPostLoginNetworkRestore;
 }
 
++ (BOOL)isAwemeVariantBundleIdentifier:(NSString *)bundleIdentifier {
+    if (![bundleIdentifier isKindOfClass:NSString.class]) {
+        return NO;
+    }
+    NSString *prefix = kDYYYOfficialAwemeBundleIdentifier;
+    if (bundleIdentifier.length <= prefix.length) {
+        return NO;
+    }
+    if (![bundleIdentifier hasPrefix:prefix]) {
+        return NO;
+    }
+    // 官方家族里的正式变体（.beta / .internal / .lite）不算克隆
+    for (NSString *officialIdentifier in [self officialFamilyBundleIdentifiers]) {
+        if ([bundleIdentifier isEqualToString:officialIdentifier]) {
+            return NO;
+        }
+    }
+    return YES;
+}
+
 + (BOOL)isTargetBundleIdentifier:(id)value {
     if (![value isKindOfClass:NSString.class]) {
         return NO;
@@ -330,9 +350,14 @@ static atomic_bool dyyyLoginBypassEnabled = false;
             return YES;
         }
     }
-    return [self isNumericAwemeCloneBundleIdentifier:bundleIdentifier];
+    // 数字后缀（早期多开）与 emoji / 其它后缀（现行多开）都算目标
+    return [self isNumericAwemeCloneBundleIdentifier:bundleIdentifier] ||
+           [self isAwemeVariantBundleIdentifier:bundleIdentifier];
 }
 
+// 当前替换逻辑不使用这组 emoji 后缀（官方包保持原样、变体还原成官方包名）。
+// 保留是因为抖音历史上接受过「官方包名 + emoji」的形态，若将来确认它要的是这种，
+// 在这里恢复即可。使用前务必配合 NSBundle 主 bundle 限制，避免子 bundle 触发崩溃。
 + (NSArray<NSString *> *)emojiSuffixes {
     static NSArray<NSString *> *suffixes = nil;
     static dispatch_once_t onceToken;
@@ -354,6 +379,7 @@ static atomic_bool dyyyLoginBypassEnabled = false;
     return [self shouldApplyEmojiBundleSpoof];
 }
 
+// 同 emojiSuffixes：当前不作替换，仅作为切回 emoji 模式时的去重缓存保留。
 + (NSMutableDictionary<NSString *, NSString *> *)replacementCache {
     static NSMutableDictionary<NSString *, NSString *> *cache = nil;
     static dispatch_once_t onceToken;
@@ -375,34 +401,22 @@ static atomic_bool dyyyLoginBypassEnabled = false;
         return bundleIdentifier;
     }
 
-    // 分身在绕登录或登录会话内映射为精确官方包名，不加 emoji。
-    if ([self isNumericAwemeCloneBundleIdentifier:bundleIdentifier]) {
-        return [self shouldMaintainCloneSessionIdentity] ? kDYYYOfficialAwemeBundleIdentifier : bundleIdentifier;
-    }
-
-    if (![self shouldApplyEmojiBundleSpoof]) {
-        return bundleIdentifier;
-    }
-
-    NSMutableDictionary<NSString *, NSString *> *cache = [self replacementCache];
-    @synchronized(cache) {
-        NSString *cachedValue = cache[bundleIdentifier];
-        if (cachedValue.length > 0) {
-            return cachedValue;
-        }
-
-        NSArray<NSString *> *suffixes = [self emojiSuffixes];
-        if (suffixes.count == 0) {
+    // ① 官方家族本身（含 .beta / .internal / .lite）：原样返回，绝不加后缀。
+    //
+    // 旧实现给官方包名再加一个 emoji 当作"另一个多开"来躲冲突，
+    // 结果证书重签 / TrollStore 装的官方包被改成了假多开，反而触发身份校验。
+    for (NSString *officialIdentifier in [self officialFamilyBundleIdentifiers]) {
+        if ([bundleIdentifier isEqualToString:officialIdentifier]) {
             return bundleIdentifier;
         }
-
-        NSString *suffix = suffixes[arc4random_uniform((uint32_t)suffixes.count)];
-        NSString *replacement = [bundleIdentifier stringByAppendingString:suffix];
-        if (replacement.length > 0 && cache.count <= 99) {
-            cache[bundleIdentifier] = replacement;
-        }
-        return replacement.length > 0 ? replacement : bundleIdentifier;
     }
+
+    // ② 官方包名的任何变体（数字后缀 / emoji 后缀 / 其它）：一律还原本体。
+    //    抖音现在只认精确包名，任何后缀都会被判成改包版本。
+    if ([self isLoginBypassEnabled] || dyyyLoginBypassPostLoginNetworkRestore) {
+        return kDYYYOfficialAwemeBundleIdentifier;
+    }
+    return bundleIdentifier;
 }
 
 + (NSString *)headerValueByReplacingBundleIdentifier:(NSString *)value field:(NSString *)field {
@@ -451,11 +465,24 @@ static atomic_bool dyyyLoginBypassEnabled = false;
 
     NSString *updatedString = value;
     NSMutableArray<NSString *> *candidates = [NSMutableArray array];
-    if ([self shouldApplyEmojiBundleSpoof]) {
-        NSArray<NSString *> *officialIdentifiers = [self officialFamilyBundleIdentifiers];
-        if (officialIdentifiers.count > 0) {
-            [candidates addObjectsFromArray:officialIdentifiers];
+
+    // 候选只放「本进程真实包名」，不再把官方包名整表塞进来。
+    //
+    // 旧实现把 officialFamilyBundleIdentifiers 全量加进候选，
+    // 于是字符串里出现的官方包名也会被 replacementBundleIdentifier 处理 ——
+    // 而那个函数在 emoji 模式下会给官方包名再加一个 emoji，官方包凭空变成多开版。
+    NSString *realBundleIdentifier = [self realMainBundleIdentifier];
+
+    // 本进程就是官方包名时，整段替换没有任何意义，直接短路。
+    // 这同时保证证书重签 / TrollStore 装的官方包完全不受开关影响。
+    for (NSString *officialIdentifier in [self officialFamilyBundleIdentifiers]) {
+        if ([realBundleIdentifier isEqualToString:officialIdentifier]) {
+            return value;
         }
+    }
+
+    if (realBundleIdentifier.length > 0 && [self isTargetBundleIdentifier:realBundleIdentifier]) {
+        [candidates addObject:realBundleIdentifier];
     }
     if ([self shouldMaintainCloneSessionIdentity]) {
         static NSRegularExpression *cloneRegex = nil;

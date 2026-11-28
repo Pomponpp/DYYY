@@ -40,6 +40,17 @@ static NSURL *DYYYLoginBypassURLByReplacingBundleIdentifier(NSURL *url) {
 %hook NSBundle
 - (NSString *)bundleIdentifier {
     NSString *bundleIdentifier = %orig;
+
+    // 只处理主 bundle。
+    //
+    // 抖音会读大量子 bundle（各 framework）的标识，这些在后台线程返回的
+    // 对象未必是可安全访问的；早先对全部 bundle 一律做替换，触发过
+    // 「取 .length 时 unrecognized selector → abort」的启动崩溃。
+    // 而证书重签版 / 多开版需要改的，本来就只是主 bundle 的包名。
+    if (self != [NSBundle mainBundle]) {
+        return bundleIdentifier;
+    }
+
     return DYYYLoginBypassReplacementBundleIdentifier(bundleIdentifier);
 }
 
