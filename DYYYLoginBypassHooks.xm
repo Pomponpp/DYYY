@@ -318,42 +318,11 @@ static NSURL *DYYYLoginBypassURLByReplacingBundleIdentifier(NSURL *url) {
 %end
 
 %group DYYYLoginBypassNewVersionAlert
-
-// 41.3 的版本更新是模块化架构。已有的 VersionUpdateAlert / VersionUpdatePopup 两组
-// 已经覆盖判断与显示，这里只补「检查更新」这一段——不调 %orig 连网络请求都不发。
-//
-// 注意：canShow 实际在 AWEVersionUpdateAlert 上（见上面那组），
-// 早先把它挂在 AWENewVersionAlertManager 上是错的，41.3 该类的 23 个方法里没有 canShow，
-// 挂载检查会直接跳过整组。
 %hook AWENewVersionAlertManager
-
-- (void)checkAppNewVersion {
-    if (DYYYShouldBlockVersionUpdateWorkflow()) return;
-    %orig;
+- (BOOL)canShow {
+    return DYYYShouldBlockVersionUpdateWorkflow() ? NO : %orig;
 }
-
-- (void)checkAppNewVersionInhouse {
-    if (DYYYShouldBlockVersionUpdateWorkflow()) return;
-    %orig;
-}
-
-- (void)checkAppNewVersionTestFlight {
-    if (DYYYShouldBlockVersionUpdateWorkflow()) return;
-    %orig;
-}
-
-- (void)checkInhouseNewVersion {
-    if (DYYYShouldBlockVersionUpdateWorkflow()) return;
-    %orig;
-}
-
-- (void)showAlertViewWithInfo:(id)info confirmAction:(id)confirm cancelAction:(id)cancel {
-    if (DYYYShouldBlockVersionUpdateWorkflow()) return;
-    %orig;
-}
-
 %end
-
 %end
 
 
@@ -428,11 +397,8 @@ static NSURL *DYYYLoginBypassURLByReplacingBundleIdentifier(NSURL *url) {
             class_getInstanceMethod(preLoginAlertClass, @selector(isShowFrequencySatisfiedByLoginStrategy))) {
             %init(DYYYLoginBypassPreLoginFrequency);
         }
-        // 三个类里任意一个可用就挂整组；Logos 对不存在的类会静默跳过，不会崩。
         Class newVersionAlertClass = objc_getClass("AWENewVersionAlertManager");
-        Class versionUpdateAlertClass = objc_getClass("AWEVersionUpdateAlert");
-        Class versionUpdatePopupClass = objc_getClass("AWEVersionUpdatePopup");
-        if (newVersionAlertClass || versionUpdateAlertClass || versionUpdatePopupClass) {
+        if (newVersionAlertClass && class_getInstanceMethod(newVersionAlertClass, @selector(canShow))) {
             %init(DYYYLoginBypassNewVersionAlert);
         }
     });
