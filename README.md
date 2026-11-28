@@ -26,7 +26,6 @@
 - [许可证](#许可证)
 
 ## 功能亮点
-- 通过 **双指长按** 或 **抖音设置** 进入设置界面
 - 支持远程 JSON 批量下发配置
 - 解析多种下载接口字段（视频、图片、音频、封面）
 - 登录兼容与登录后自动关闭；可禁用作品浏览记录上传
@@ -105,8 +104,6 @@
   <tr>
     <td align="center"><a href="https://github.com/plplpmmmmh"><img src="https://github.com/plplpmmmmh.png?size=120" width="100px;" height="100px;" alt="plplpmmmmh"/></a><br /><sub><b>plplpmmmmh</b></sub></td>
     <td align="center"><a href="https://github.com/zooah212"><img src="https://github.com/zooah212.png?size=120" width="100px;" height="100px;" alt="zooah212"/></a><br /><sub><b>zooah212</b></sub></td>
-  </tr>
-  <tr>
     <td align="center"><a href="https://github.com/HierarchThurs"><img src="https://github.com/HierarchThurs.png?size=120" width="100px;" height="100px;" alt="HierarchThurs"/></a><br /><sub><b>HierarchThurs</b></sub></td>
     <td align="center"><a href="https://github.com/Pomponpp"><img src="https://github.com/Pomponpp.png?size=120" width="100px;" height="100px;" alt="Pomponpp"/></a><br /><sub><b>Pomponpp</b></sub></td>
   </tr>
