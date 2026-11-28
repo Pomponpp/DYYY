@@ -1,5 +1,6 @@
 #import "AwemeHeaders.h"
 #import "DYYYPrivacyRecordUploadGuard.h"
+#import "DYYYUtils.h"
 
 // 抖音 39.1.0 访问他人主页时会由详情组件直接上传访客记录
 %hook AWEProfileUserDetailComponent
@@ -129,6 +130,8 @@ static BOOL DYYYTryBlockPrivacyNetworkRequest(NSString *URLString, id completion
 
 static BOOL DYYYInstallingPrivacyFilter = NO;
 
+// URL 类型转换统一走 DYYYUtils urlStringFromValue:（按规范不新增全局 C 函数）。
+
 %hook TTNetworkManager
 
 - (void)addRequestFilterBlock:(id)block {
@@ -152,18 +155,20 @@ static BOOL DYYYInstallingPrivacyFilter = NO;
     installed = YES;
 
     void (^privacyFilter)(TTHttpRequest *) = ^(TTHttpRequest *request) {
-        if (!request) {
-            return;
-        }
-        NSString *url = [request tm_net_url];
-        if (url.length == 0) {
-            url = [request URL];
-        }
-        if (url.length == 0) {
-            return;
-        }
-        if ([DYYYPrivacyRecordUploadGuard shouldBlockURLString:url]) {
-            [request tm_net_dropRequest];
+        // 抖音在后台线程逐请求调用，这里任何未捕获的 ObjC 异常都会一路
+        // 走到 std::terminate → abort()。整个 body 包 @try，宁可漏拦一个请求。
+        @try {
+            NSString *url = [DYYYUtils urlStringFromValue:[request tm_net_url]];
+            if (url.length == 0) {
+                url = [DYYYUtils urlStringFromValue:[request URL]];
+            }
+            if (url.length == 0) {
+                return;
+            }
+            if ([DYYYPrivacyRecordUploadGuard shouldBlockURLString:url]) {
+                [request tm_net_dropRequest];
+            }
+        } @catch (__unused NSException *exception) {
         }
     };
 

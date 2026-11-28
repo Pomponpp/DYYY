@@ -1066,6 +1066,26 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLoc
     return [NSString stringWithUTF8String:signature];
 }
 
++ (NSString *)urlStringFromValue:(id)value {
+    if (!value)
+        return nil;
+
+    if ([value isKindOfClass:NSString.class])
+        return (NSString *)value;
+
+    if ([value isKindOfClass:NSURL.class])
+        return [(NSURL *)value absoluteString];
+
+    // 兜底：抖音自己的 URL 包装类型能描述成字符串，也认
+    if ([value respondsToSelector:@selector(description)]) {
+        NSString *desc = [value description];
+        if ([desc isKindOfClass:NSString.class] && desc.length > 0)
+            return desc;
+    }
+
+    return nil;
+}
+
 + (void)showToast:(NSString *)text {
     Class toastClass = NSClassFromString(@"DUXToast");
     if (toastClass && [toastClass respondsToSelector:@selector(showText:)]) {

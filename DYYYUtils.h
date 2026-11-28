@@ -103,6 +103,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 只读，不执行 block、不改变任何行为。拿不到时返回 nil。
 /// 用途：运行时探测「只知道收一个 block、但不知道 block 自己参数表」的 API。
 + (NSString *)blockSignature:(id)block;
+/// 从任意 id 里尽量取出 URL 字符串，不做类型假设（NSString / NSURL / 自定义包装都覆盖）。
+/// 拿不到时返回 nil。用于「方法类型编码只写 @、实际类型未知」的场景。
++ (NSString *)urlStringFromValue:(id)value;
 
 /**
  * 显示提示信息
