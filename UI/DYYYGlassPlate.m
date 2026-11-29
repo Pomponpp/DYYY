@@ -5,6 +5,7 @@
 #import "DYYYGlassPlate.h"
 #import "DYYYGlassArtwork.h"
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 
 // 贴图横向不拉伸区（pt）。Rim 左右各 32，Shadow 左右各 54，与 XHSNative 一致。
 static const CGFloat kDYYYGlassRimCap = 32.0;
