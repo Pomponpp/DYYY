@@ -73,15 +73,6 @@ static void DYYYHideInteractionElement(id element) {
 }
 %end
 
-%hook AWEPlayInteractionUserAvatarOptElementElement
-- (void)layoutElementView {
-    %orig;
-    if (DYYYGetBool(@"DYYYHideAvatarButton")) {
-        DYYYHideInteractionElement(self);
-    }
-}
-%end
-
 %hook AWEPlayInteractionUserAvatarElement
 - (void)onFollowViewClicked:(UITapGestureRecognizer *)gesture {
     if (DYYYGetBool(@"DYYYFollowTips")) {
@@ -211,19 +202,7 @@ static void DYYYHideInteractionElement(id element) {
 
 %new
 - (void)dyyy_syncScheduleLabelsWithCurrentTime:(CGFloat)currentTime totalDuration:(CGFloat)totalDuration {
-    if (!DYYYGetBool(@"DYYYShowScheduleDisplay")) {
-        return;
-    }
-
-    id progressSlider = self.progressSlider;
-    if (progressSlider && [progressSlider respondsToSelector:@selector(dyyy_updateScheduleLabelsWithCurrentTime:totalDuration:)]) {
-        [progressSlider dyyy_updateScheduleLabelsWithCurrentTime:currentTime totalDuration:totalDuration];
-        return;
-    }
-
-    if ([progressSlider isKindOfClass:[UIView class]]) {
-        [(UIView *)progressSlider dyyy_updateScheduleLabelsLegacyWithCurrentTime:currentTime totalDuration:totalDuration model:self.model];
-    }
+    [DYYYUtils syncScheduleLabelsFromOwner:self currentTime:currentTime totalDuration:totalDuration];
 }
 
 - (void)updateProgressSliderWithTime:(CGFloat)arg1 totalDuration:(CGFloat)arg2 {
@@ -458,33 +437,6 @@ static NSString *const kDYYYLongPressCopyEnabledKey = @"DYYYLongPressCopyTextEna
     [DYYYFullscreenCoordinator syncFeedTableHeight:self];
     %orig;
     [DYYYFullscreenCoordinator syncFeedTableHeight:self];
-}
-
-%end
-
-%hook AWEDPlayerProgressContainerView
-
-- (void)layoutSubviews {
-    %orig;
-    DYYYApplyFloatClearProgressStateToView(self);
-
-    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
-        return;
-    }
-
-    for (UIView *subview in self.subviews) {
-        if ([subview isMemberOfClass:[UIView class]]) {
-            UIColor *bgColor = subview.backgroundColor;
-            if (bgColor) {
-                CGFloat h, s, v, a;
-                if ([bgColor getHue:&h saturation:&s brightness:&v alpha:&a]) {
-                    if (v < 0.2) {
-                        subview.backgroundColor = [UIColor clearColor];
-                    }
-                }
-            }
-        }
-    }
 }
 
 %end

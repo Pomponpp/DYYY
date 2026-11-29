@@ -23,7 +23,8 @@
 #import "DYYYUtils.h"
 
 @class DYYYIconOptionsDialogView;
-static void showIconOptionsDialog(NSString *title, UIImage *previewImage, NSString *saveFilename, void (^onClear)(void), void (^onSelect)(void));
+// showIconOptionsDialog 定义在 DYYYSettingsHelper.m（static，文件内可见），
+// 本文件既不定义也不调用，原先这里的前向声明是孤立的，已删除。
 
 #import "DYYYBackupPickerDelegate.h"
 #import "DYYYImagePickerDelegate.h"

@@ -15,11 +15,16 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "AwemeHeaders.h"
+#import "DYYYFloatClearButton.h"
 
 %hook AWEDPlayerProgressContainerView
 
 - (void)layoutSubviews {
     %orig;
+    // 清屏态的进度条状态（原在 DYYYHooksFullscreen.xm 里重复一份，已合并到此处）。
+    // DYYYApplyFloatClearProgressStateToView 由 DYYYFloatClearButton.h 声明、
+    // DYYYFloatClearButton.xm 实现。
+    DYYYApplyFloatClearProgressStateToView(self);
 
     if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFullScreen"]) {
         return;

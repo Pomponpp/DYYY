@@ -277,11 +277,6 @@ UIWindow *getKeyWindow(void) {
 static void forceResetAllUIElements(void) {
     DYYYPerformClearButtonMutation(^{ [hideButton restoreCachedTargetViews]; });
 }
-static void reapplyHidingToAllElements(HideUIButton *button) {
-    if (!button || !button.isElementsHidden)
-        return;
-    [button hideUIElements];
-}
 void initTargetClassNames(void) {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSUInteger configuration = 0;

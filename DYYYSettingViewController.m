@@ -143,9 +143,12 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
             [DYYYSettingItem itemWithTitle:@"显示进度时长" key:@"DYYYShowScheduleDisplay" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"显示详细互动数" key:@"DYYYShowExactInteractionCounts" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"查看评论暂停播放" key:@"DYYYCommentPausePlayback" type:DYYYSettingItemTypeSwitch],
-            [DYYYSettingItem itemWithTitle:@"进度时长样式" key:@"DYYYScheduleStyle" type:DYYYSettingItemTypeTextField placeholder:@"默认"],
+            [DYYYSettingItem itemWithTitle:@"进度条时间样式" key:@"DYYYScheduleStyle" type:DYYYSettingItemTypePicker],
+            [DYYYSettingItem itemWithTitle:@"进度条时间内容" key:@"DYYYScheduleContent" type:DYYYSettingItemTypePicker],
             [DYYYSettingItem itemWithTitle:@"进度纵轴位置" key:@"DYYYTimelineVerticalPosition" type:DYYYSettingItemTypeTextField placeholder:@"-12.5"],
-            [DYYYSettingItem itemWithTitle:@"进度标签颜色" key:@"DYYYProgressLabelColor" type:DYYYSettingItemTypeTextField placeholder:@"十六进制"],
+            [DYYYSettingItem itemWithTitle:@"进度条时间颜色" key:@"DYYYProgressLabelColor" type:DYYYSettingItemTypeTextField placeholder:@"十六进制，8 位含透明度"],
+            [DYYYSettingItem itemWithTitle:@"进度条透明度" key:@"DYYYProgressSliderOpacity" type:DYYYSettingItemTypePicker],
+            [DYYYSettingItem itemWithTitle:@"只显示已播轨道" key:@"DYYYProgressPlayedOnly" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"隐藏视频进度" key:@"DYYYHideVideoProgress" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"启用自动播放" key:@"DYYYEnableAutoPlay" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"忽略投屏 VPN 检测" key:@"DYYYDisableCastVPNCheck" type:DYYYSettingItemTypeSwitch],
@@ -453,6 +456,19 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         return @[ @"蓝光帧彩", @"蓝光", @"超清", @"高清", @"标清", @"自动" ];
     } else if ([key isEqualToString:@"DYYYHDRMode"]) {
         return @[ @"关闭", @"全局屏蔽HDR效果", @"全局过滤HDR作品" ];
+    } else if ([key isEqualToString:@"DYYYScheduleStyle"]) {
+        // 位置：4 档，同一时刻只显示一个标签（不再有「两端」）
+        return @[ @"左端 · 上方", @"左端 · 下方", @"右端 · 上方", @"右端 · 下方" ];
+    } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
+        // 内容：剩余（倒计时）/ 完整（已播 / 总时长）
+        return @[ @"完整", @"剩余" ];
+    } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
+        // 整条进度条透明度，步进 10
+        NSMutableArray *opacities = [NSMutableArray array];
+        for (NSInteger v = 0; v <= 100; v += 10) {
+            [opacities addObject:[NSString stringWithFormat:@"%ld", (long)v]];
+        }
+        return opacities;
     }
     return @[];
 }
@@ -467,6 +483,12 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         return value ?: @"自动";
     } else if ([key isEqualToString:@"DYYYHDRMode"]) {
         return value ?: @"关闭";
+    } else if ([key isEqualToString:@"DYYYScheduleStyle"]) {
+        return value ?: @"左端 · 上方";
+    } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
+        return value ?: @"完整";
+    } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
+        return [NSString stringWithFormat:@"%@%%", value ?: @"100"];
     }
     return [NSString stringWithFormat:@"%@", value];
 }
@@ -478,6 +500,12 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         return @"自动";
     } else if ([key isEqualToString:@"DYYYHDRMode"]) {
         return @"关闭";
+    } else if ([key isEqualToString:@"DYYYScheduleStyle"]) {
+        return @"左端 · 上方";
+    } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
+        return @"完整";
+    } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
+        return @"100";
     }
     return nil;
 }

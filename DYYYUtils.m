@@ -337,6 +337,13 @@ static BOOL DYYYUtilsWriteStaticImageToGIF(UIImage *image, NSURL *gifURL) {
     return success;
 }
 
+@interface UIView (DYYYScheduleLabelLegacyCall)
+// 定义在 DYYY.xm 的 UIView (DYYYProgressLabelLegacy) 里，这里只做编译期声明。
+- (void)dyyy_updateScheduleLabelsLegacyWithCurrentTime:(CGFloat)currentTime
+                                         totalDuration:(CGFloat)totalDuration
+                                                 model:(id)model;
+@end
+
 @interface DYYYUtils ()
 + (NSString *)fallbackLocationFromIPAttribution:(AWEAwemeModel *)model;
 + (NSString *)displayLocationForGeoNamesError:(NSError *)error model:(AWEAwemeModel *)model;
@@ -1867,6 +1874,46 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
     for (UIView *subview in view.subviews) {
         [self applyTextColorRecursively:color inView:subview shouldExcludeViewBlock:excludeBlock];
     }
+}
+
++ (void)syncScheduleLabelsFromOwner:(id)owner
+                        currentTime:(CGFloat)currentTime
+                      totalDuration:(CGFloat)totalDuration {
+    if (!DYYYGetBool(@"DYYYShowScheduleDisplay")) {
+        return;
+    }
+    if (!owner) {
+        return;
+    }
+
+    id progressSlider = nil;
+    @try {
+        progressSlider = [owner valueForKey:@"progressSlider"];
+    } @catch (__unused NSException *exception) {
+        return;
+    }
+    if (![progressSlider isKindOfClass:UIView.class]) {
+        return;
+    }
+
+    // model 优先从控制器取，取不到再从 slider 取（不同页面挂的位置不一样）。
+    id model = nil;
+    @try {
+        model = [owner valueForKey:@"model"];
+    } @catch (__unused NSException *exception) {
+        model = nil;
+    }
+    if (!model) {
+        @try {
+            model = [progressSlider valueForKey:@"model"];
+        } @catch (__unused NSException *exception) {
+            model = nil;
+        }
+    }
+
+    [(UIView *)progressSlider dyyy_updateScheduleLabelsLegacyWithCurrentTime:currentTime
+                                                              totalDuration:totalDuration
+                                                                      model:model];
 }
 
 + (void)applyColorSettingsToLabel:(UILabel *)label colorHexString:(NSString *)colorHexString {

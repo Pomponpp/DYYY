@@ -1002,6 +1002,11 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 @end
 
 @interface AWEFeedTopBarContainer : UIView
+/// 顶栏红点场景样式（位宽 Q，即 NSUInteger 枚举）。
+/// 「隐藏顶栏红点」通过 setter 强制 0 + getter 返回 0 双保险实现。
+@property(nonatomic, assign) NSUInteger dotSceneStyle;
+- (NSUInteger)getCurrentDotSceneStyle;
+- (void)updateDotSceneStyle:(NSUInteger)style;
 @end
 
 @interface AWEHPTopBarCTAContainer : UIView

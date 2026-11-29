@@ -814,6 +814,115 @@ static NSString *DYYYFourCCName(FourCharCode code) {
     });
 }
 
+// 批量下载「所有资源」：视频与图片混在一起，共用一个进度提示。
+//
+// 历史说明：该方法的实现曾在 5ee3e57「优化视频下载逻辑」中被删除，但两处调用点
+// （handleVideoData: 里的「批量下载所有资源」按钮）留在原地，导致点击后
+// unrecognized selector 崩溃。这里按现行批量机制（setBatchInfo / enqueueDownloadURL /
+// incrementCompletedAndUpdateProgressForBatch）重新实现，与 downloadAllImagesWithProgress
+// 保持同一套流程：统一 batchID、统一 Toast 进度、统一并发控制。
++ (void)batchDownloadResources:(NSArray *)videos images:(NSArray *)images {
+    NSMutableArray<NSDictionary *> *jobs = [NSMutableArray array];
+
+    if ([videos isKindOfClass:NSArray.class]) {
+        for (NSDictionary *entry in videos) {
+            if (![entry isKindOfClass:NSDictionary.class]) {
+                continue;
+            }
+            NSString *urlString = entry[@"url"];
+            if ([urlString isKindOfClass:NSString.class] && urlString.length > 0) {
+                [jobs addObject:@{@"url" : urlString, @"type" : @(MediaTypeVideo)}];
+            }
+        }
+    }
+
+    if ([images isKindOfClass:NSArray.class]) {
+        for (id entry in images) {
+            if (![entry isKindOfClass:NSString.class]) {
+                continue;
+            }
+            NSString *urlString = (NSString *)entry;
+            if (urlString.length > 0) {
+                [jobs addObject:@{@"url" : urlString, @"type" : @(MediaTypeImage)}];
+            }
+        }
+    }
+
+    if (jobs.count == 0) {
+        [DYYYUtils showToast:@"没有找到可下载的资源"];
+        return;
+    }
+
+    NSString *albumDescription = [self currentAlbumDescription];
+    NSArray<NSDictionary *> *jobList = [jobs copy];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+      DYYYManager *manager = self.shared;
+      NSString *batchID = NSUUID.UUID.UUIDString;
+
+      DYYYToast *view = [[DYYYToast alloc] initWithFrame:UIScreen.mainScreen.bounds];
+      manager.progressViews[batchID] = view;
+      [view show];
+      view.cancelBlock = ^{
+        [self cancelAllDownloads];
+      };
+
+      [manager setBatchInfo:batchID
+                 totalCount:jobList.count
+              progressBlock:nil
+            completionBlock:nil];
+      manager.cancellationHandlers[batchID] = ^{
+        [manager finishBatch:batchID cancelled:YES];
+      };
+
+      for (NSDictionary *job in jobList) {
+          NSString *urlString = job[@"url"];
+          MediaType mediaType = (MediaType)[job[@"type"] integerValue];
+          NSURL *url = [NSURL URLWithString:urlString];
+          if (!url) {
+              [manager incrementCompletedAndUpdateProgressForBatch:batchID success:NO];
+              continue;
+          }
+
+          NSString *suggestedName = url.lastPathComponent.length > 0 ? url.lastPathComponent : nil;
+          if (!suggestedName) {
+              suggestedName = (mediaType == MediaTypeVideo) ? @"video.mp4" : @"image.jpg";
+          }
+          NSURL *destination = [DYYYUtils uniqueTemporaryFileURLWithFileName:suggestedName];
+
+          __block NSString *downloadID;
+          downloadID = [manager enqueueDownloadURL:url
+                                    destinationURL:destination
+                                        progress:nil
+                                      completion:^(BOOL success, NSURL *fileURL) {
+                                        if (!manager.batchTotalCountMap[batchID]) {
+                                            // 批次已被取消或收尾，清掉临时文件即可
+                                            if (fileURL) {
+                                                dispatch_async(manager.mediaProcessingQueue, ^{
+                                                  [NSFileManager.defaultManager removeItemAtURL:fileURL error:nil];
+                                                });
+                                            }
+                                            [manager finalizeDownloadWithID:downloadID success:NO fileURL:fileURL];
+                                            return;
+                                        }
+                                        if (success && fileURL) {
+                                            [manager associateFileURL:fileURL withDownloadID:downloadID];
+                                            [self saveMedia:fileURL
+                                                  mediaType:mediaType
+                                                 completion:^(BOOL saved) {
+                                                   [manager incrementCompletedAndUpdateProgressForBatch:batchID success:saved];
+                                                 }];
+                                        } else {
+                                            [manager finalizeDownloadWithID:downloadID success:NO fileURL:nil];
+                                            [manager incrementCompletedAndUpdateProgressForBatch:batchID success:NO];
+                                        }
+                                      }];
+          [manager associateDownload:downloadID withBatchID:batchID];
+          manager.albumDescriptionMap[downloadID] = albumDescription ?: @"";
+      }
+    });
+}
+
 // 设置批量下载信息
 - (void)setBatchInfo:(NSString *)batchID
           totalCount:(NSInteger)totalCount

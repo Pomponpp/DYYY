@@ -684,11 +684,15 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
         effectiveCurrentTime = effectiveTotalDuration;
     }
 
+    // 拖动时抖音刚算完新 frame 但视图层未刷，先强制刷出最新布局再取坐标，
+    // 否则标签读到旧 frame 写错位置，下一帧被原生布局顶回——视觉上就是"跳"。
+    [parentView layoutIfNeeded];
+    [self layoutIfNeeded];
+
     CGRect sliderFrameInParent = [self convertRect:self.bounds toView:parentView];
     if (CGRectGetWidth(sliderFrameInParent) <= 1.0 || CGRectGetHeight(sliderFrameInParent) <= 1.0) {
         return;
     }
-
     CGFloat labelHeight = 15.0;
     UIFont *labelFont = [UIFont systemFontOfSize:8];
     CGFloat verticalOffset = [self dyyy_legacyScheduleVerticalOffset];
@@ -2767,11 +2771,6 @@ static void DYYYRemoveAvatarView(UIView *view) {
     objc_setAssociatedObject(view, &kDYYYAvatarActionRemovedViewKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!view.hidden) view.hidden = YES;
     if (view.userInteractionEnabled) view.userInteractionEnabled = NO;
-}
-
-static void DYYYRemoveAvatarViewForSelector(id object, SEL selector) {
-    UIView *view = DYYYAvatarViewForSelector(object, selector);
-    DYYYRemoveAvatarView(view);
 }
 
 static void DYYYHideAvatarFollowLayerContents(UIView *view) {
@@ -7960,41 +7959,6 @@ static NSString *const kHideRecentUsersKey = @"DYYYHideSidebarRecentUsers";
 
 %end
 
-@interface UIDropShadowView : UIView
-@end
-
-// 修复 ios26 模态透明效果
-// %hook UIDropShadowView
-
-// - (void)didMoveToSuperview {
-//     %orig;
-
-//     if (@available(iOS 26.0, *)) {
-//         self.backgroundColor = UIColor.clearColor;
-//         self.opaque = NO;
-//     }
-// }
-
-// - (void)layoutSubviews {
-//     %orig;
-
-//     if (@available(iOS 26.0, *)) {
-//         self.backgroundColor = UIColor.clearColor;
-//         self.opaque = NO;
-//     }
-// }
-
-// - (void)setBackgroundColor:(UIColor *)color {
-//     if (@available(iOS 26.0, *)) {
-//         %orig(UIColor.clearColor);
-//         return;
-//     }
-//     %orig;
-// }
-
-// %end
-
-
 // View scaling fix when comment blur is enabled
 
 %hook AWEStoryContainerCollectionView
@@ -8402,24 +8366,7 @@ static void findTargetViewInView(UIView *view) {
 
 %new
 - (void)dyyy_syncScheduleLabelsWithCurrentTime:(CGFloat)currentTime totalDuration:(CGFloat)totalDuration {
-    if (!DYYYGetBool(@"DYYYShowScheduleDisplay")) {
-        return;
-    }
-
-    id progressSlider = self.progressSlider;
-    if (progressSlider && [progressSlider respondsToSelector:@selector(dyyy_updateScheduleLabelsWithCurrentTime:totalDuration:)]) {
-        [progressSlider dyyy_updateScheduleLabelsWithCurrentTime:currentTime totalDuration:totalDuration];
-        return;
-    }
-
-    id model = nil;
-    if ([self respondsToSelector:@selector(model)]) {
-        model = [self valueForKey:@"model"];
-    }
-
-    if ([progressSlider isKindOfClass:[UIView class]]) {
-        [(UIView *)progressSlider dyyy_updateScheduleLabelsLegacyWithCurrentTime:currentTime totalDuration:totalDuration model:model];
-    }
+    [DYYYUtils syncScheduleLabelsFromOwner:self currentTime:currentTime totalDuration:totalDuration];
 }
 
 - (void)updateProgressSliderWithTime:(CGFloat)arg1 totalDuration:(CGFloat)arg2 {

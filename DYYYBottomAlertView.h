@@ -28,11 +28,6 @@ typedef void (^DYYYAlertActionHandler)(void);
                              closeAction:(nullable DYYYAlertActionHandler)closeAction
                            confirmAction:(nullable DYYYAlertActionHandler)confirmAction;
 
-/**
- * 关闭警告框
- */
-- (void)dismiss;
-
 @end
 
 NS_ASSUME_NONNULL_END

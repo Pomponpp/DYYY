@@ -281,6 +281,20 @@ NS_ASSUME_NONNULL_BEGIN
  *        - "HEX1,HEX2,..." 或 "#HEX1,#HEX2,...": 返回一个多色渐变方案，支持任意数量的十六进制颜色。
  *        - "HEX" 或 "#HEX": 返回一个单色方案。
  */
+/**
+ * 进度时长标签的统一转发入口。
+ *
+ * 首页/详情/清屏等不同页面的进度控制器是不同类（AWEDProgressCoreContainer、
+ * AWEPlayInteractionProgressController 等），但取 slider、取 model、把时间写进
+ * 标签这套流程完全一致，原先两个类各抄了一份。
+ *
+ * owner 传页面自身的控制器实例；内部用 KVC 取 progressSlider 与 model，
+ * 取不到就静默返回，不抛异常。
+ */
++ (void)syncScheduleLabelsFromOwner:(id)owner
+                        currentTime:(CGFloat)currentTime
+                      totalDuration:(CGFloat)totalDuration;
+
 + (void)applyColorSettingsToLabel:(UILabel *)label colorHexString:(NSString *)colorHexString;
 + (void)applyStrokeToLabel:(UILabel *)label strokeColor:(UIColor *)strokeColor strokeWidth:(CGFloat)strokeWidth;
 + (void)applyShadowToLabel:(UILabel *)label shadow:(NSShadow *)shadow;

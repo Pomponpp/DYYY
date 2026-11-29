@@ -71,11 +71,6 @@ static NSError *DYYYDiagMakeExportError(NSInteger code, NSString *message, NSErr
     return [NSError errorWithDomain:DYYYDiagExportErrorDomain code:code userInfo:info];
 }
 
-static NSString *DYYYDiagSafeFileName(NSString *name) {
-    NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:?%*|\"<>"];
-    return [[name componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@"_"];
-}
-
 static NSString *DYYYDiagUniqueFileStem(NSString *name) {
     NSString *stem = [name stringByReplacingOccurrencesOfString:@"." withString:@"_"];
     return stem.length ? stem : @"unnamed";

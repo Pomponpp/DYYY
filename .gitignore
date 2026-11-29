@@ -6,3 +6,6 @@ Makefile.local
 headers
 .vscode/
 DYYYBuildStamp.h
+
+# Windows 控制台设备名，git push 的凭证提示曾被重定向到此，产生无法删除的伪文件
+CON

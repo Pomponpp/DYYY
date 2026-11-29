@@ -434,3 +434,114 @@ AWEInnerNotificationWindow     applyBlurEffectToView: /
 # 4. 排除 %new（注意 %new 与 - 之间可能有空行）
 # 5. 剩下的才是候选；再人工排除 Swift 类、分类方法、已有新签名的旧方法
 ```
+
+---
+
+## 23. 改设置项前必须全仓搜 key：项目有两个设置入口
+
+**症状**：同一个设置项在一处改名、加选项，另一处还是旧标题旧行为；或者改了实现却「点了没反应」。
+
+**根因**：项目里有**两套设置界面**，各自维护一份条目列表：
+
+| 入口 | 文件 | 交互 | 说明 |
+|---|---|---|---|
+| 抖音设置页 → DYYY | `DYYYSettings.xm` | `DYYYOptionsSelectionView` 选项面板 | 原生风格 |
+| **双指长按 → 设置** | **`DYYYSettingViewController.m`** | 扁平列表 + `DYYYSettingItem` | **主要入口** |
+
+**两套的条目、标题、交互方式都不共享**，且 `DYYYSettingsHelper.m` 里还有一份
+`settingsDependencyConfig`（依赖/禁用关系）需要同步。
+
+**新增或改名一个设置项必须同时动三处**：
+
+1. `DYYYSettings.xm`：条目字典 + `cellTappedBlock` 分支
+2. `DYYYSettingViewController.m`：`DYYYSettingItem` 条目 + `optionsForKey:` /
+   `displayValueForKey:value:` / `defaultValueForKey:` 三个方法各加一组分支
+3. `DYYYSettingsHelper.m`：`settingsDependencyConfig` 的 `dependencies`
+
+**漏掉第 2 步的典型表现**：用户走双指长按进去，看到的还是旧标题、旧开关。
+
+**排查命令**：
+
+```sh
+grep -rn "DYYY你的Key" --include="*.xm" --include="*.m" .
+```
+
+读取点不在上表三个文件里的，才是真正实现功能的逻辑。
+
+---
+
+## 24. 同一功能两套实现并存：以进度时长标签为例
+
+**症状**：设置选「左端·下方」没反应，进度条左右各显示一个时间标签。
+
+**根因**：`DYYY.xm` 与 `DYYYHooksFeed.xm` 各有一套完整的进度标签实现：
+
+```
+DYYY.xm          UIView (DYYYProgressLabelLegacy)  ← 被 updateProgressSlider 调，真实时间
+DYYYHooksFeed.xm AWEFeedProgressSlider %new 方法   ← 被 setLimitUpperActionArea: 调，传 0/0
+```
+
+两套**都维护 tag 10001**，且后者条件判断基于旧 5 档字符串（`进度条左侧剩余` 等），
+新值匹配不上 → `shouldShowLeftLabel` 和 `shouldShowRightLabel` 同时为真 → 左右各一个。
+
+**处理**：删掉 `DYYYHooksFeed.xm` 那套，只保留 `DYYY.xm` 一套，并把它的防跳逻辑
+（`[parentView layoutIfNeeded]`）合并过来。
+
+**通用教训**：同一个 UI 元素（这里是一个 label）如果被两处 create/update，
+就会互相覆盖或重复渲染。排查时要按**视图 tag / 类名**反查，不能只看设置 key。
+
+---
+
+## 25. 声明了但没实现的方法：点了就崩
+
+**症状**：某个功能一点就闪退，崩溃栈是 `unrecognized selector sent to instance`。
+
+**案例**：`DYYYManager.h` 声明了 `+ (void)batchDownloadResources:images:`，
+`DYYYManager.m` 里有两处调用（`+ handleVideoData:` 里的「批量下载所有资源」按钮），
+**但方法体在 `5ee3e57`「优化视频下载逻辑」时被删了，调用点没删。**
+
+**排查方法**：对比 `.h` 声明的方法与 `.m` 的实现集合，差集就是潜在崩溃点。
+
+```python
+dh = 头文件里的方法集合
+dm = 实现文件里的方法集合
+dh - dm   # ← 声明了没实现
+```
+
+**注意**：`%new` 方法、`respondsToSelector` 动态调用会造成误报，需要人工确认。
+
+---
+
+## 26. 有设置项但没逻辑引用：死开关
+
+**症状**：设置里的开关点了没任何效果。
+
+**案例**：`DYYYHideTopBarBadge`（隐藏顶栏红点）在两套设置界面都有一项，
+但全仓没有任何代码读取它 —— 功能从没实现过。
+
+**排查方法**：提取所有 UI 里定义的 key，逐个检查逻辑文件（排除三个设置文件）
+里是否有读取点。注意**排除误报**：
+
+- 通过常量/宏读取（如 `kDYYYLoginBypassManagerEnabledKey`、`DYYY_SHOW_EXACT_INTERACTION_COUNTS_KEY`）
+- Action 类型条目（`DYYYExportRuntimeLog` 这类点了执行操作，不读值）
+- 设置页自身的入口判断（`DYYYEntrance`）
+
+**处理**：要么补实现，要么把开关从两套设置界面都删掉。**不要留着不管**。
+
+---
+
+## 27. 本地检测脚本的局限（自己写检查时注意）
+
+| 检测项 | 可靠性 | 说明 |
+|---|---|---|
+| 同类同方法重复 `%hook` | **高** | 跨文件同名方法才是真重复 |
+| 同名 `%static` 函数 | **高** | 但 `__attribute__((constructor))` 的会被误判 |
+| 同名 Category | **高** | — |
+| `%new` 同名跨文件 | 中 | 不同类必须有各自的方法，不算重复 |
+| UI key 无逻辑引用 | 中 | 常量/宏/Action/入口判断都会误报 |
+| 声明无实现 | **高** | — |
+| 未使用 import | **不可用** | 头文件导出的是宏不是文件名，误报率极高 |
+| 死 ObjC 方法 | 低 | `respondsToSelector` / `performSelector` 动态调用判不准 |
+
+**写检查脚本时，正则一定要处理多行方法签名（拼接到 `{` 或 `;`），
+否则只取到第一段选择器，比对必然失败。**
