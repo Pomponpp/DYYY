@@ -1936,6 +1936,19 @@ static void DYYYPrepareAvatarActionSublayer(CALayer *parentLayer, CALayer *subla
         label.font = [UIFont boldSystemFontOfSize:label.font.pointSize];
     }
 
+    // 诊断：颜色值为空时应当走白色分支。若这里打出 scheme=(nil) 而实际显示是黑色，
+    // 说明问题不在「取值」而在「应用」环节（例如 attributedText 被别处覆盖）。
+    static NSString *lastLoggedScheme = nil;
+    NSString *currentScheme = labelColorHex ?: @"";
+    if (![currentScheme isEqualToString:lastLoggedScheme ?: @""]) {
+        lastLoggedScheme = [currentScheme copy];
+        NSUserDefaults *logDefaults = [NSUserDefaults standardUserDefaults];
+        NSLog(@"[DYYY][region-color] mode=%@ value=%@ scheme=%@",
+              [logDefaults objectForKey:@"DYYYRegionColorMode"] ?: @"(空)",
+              [logDefaults objectForKey:@"DYYYLabelColor"] ?: @"(空)",
+              currentScheme.length > 0 ? currentScheme : @"(空→白色)");
+    }
+
     // 发布时间 + 发布地区：实现在 DYYYUtils，这边只负责开关与配色。
     //
     // 原先这里有 200 多行内联逻辑（本地表 / GeoNames / 缓存 / 拼接），

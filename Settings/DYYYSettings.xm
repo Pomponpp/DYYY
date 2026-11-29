@@ -876,6 +876,28 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
       for (NSDictionary *dict in appearanceSettings) {
           AWESettingItemModel *item = [DYYYSettingsHelper createSettingItem:dict cellTapHandlers:cellTapHandlers];
+
+          // 弹幕颜色模式用的是 cellType 26，默认处理会弹文本输入框。
+          // 它属于「外观」分类（分组与进度条/属地不同），所以覆盖必须写在这个循环里，
+          // 否则像之前那样只写在 videoSettings 循环里就永远对不上。
+          if ([item.identifier isEqualToString:@"DYYYDanmuColorMode"]) {
+              NSString *savedMode = [[NSUserDefaults standardUserDefaults] objectForKey:item.identifier];
+              item.detail = savedMode ?: @"固定颜色";
+              __weak AWESettingItemModel *weakModeItem = item;
+              item.cellTappedBlock = ^{
+                __strong AWESettingItemModel *strongItem = weakModeItem;
+                if (!strongItem || !strongItem.isEnable) return;
+                [DYYYOptionsSelectionView showWithPreferenceKey:strongItem.identifier
+                                                   optionsArray:[DYYYUtils colorModeOptions]
+                                                     headerText:@"选择颜色模式"
+                                                 onPresentingVC:topView()
+                                               selectionChanged:^(NSString *selectedValue) {
+                                                 strongItem.detail = selectedValue;
+                                                 [strongItem refreshCell];
+                                               }];
+              };
+          }
+
           [appearanceItems addObject:item];
       }
 
@@ -1079,8 +1101,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           }
 
           else if ([item.identifier isEqualToString:@"DYYYProgressColorMode"] ||
-                   [item.identifier isEqualToString:@"DYYYRegionColorMode"] ||
-                   [item.identifier isEqualToString:@"DYYYDanmuColorMode"]) {
+                   [item.identifier isEqualToString:@"DYYYRegionColorMode"]) {
               NSString *savedMode = [[NSUserDefaults standardUserDefaults] objectForKey:item.identifier];
               item.detail = savedMode ?: @"固定颜色";
               __weak AWESettingItemModel *weakItem = item;
