@@ -20,8 +20,8 @@ def method(source, prefix):
     return source[start:start + end.end()]
 
 
-manager = (ROOT / "DYYYManager.m").read_text()
-utils = (ROOT / "DYYYUtils.m").read_text()
+manager = (ROOT / "Core" / "DYYYManager.m").read_text()
+utils = (ROOT / "Core" / "DYYYUtils.m").read_text()
 prefixes = [
     "+ (instancetype)shared", "- (instancetype)init", "+ (void)cancelAllDownloads",
     "- (void)setBatchInfo:", "- (void)incrementCompletedAndUpdateProgressForBatch:", "- (void)finishBatch:",
@@ -263,7 +263,7 @@ with tempfile.TemporaryDirectory(prefix="dyyy-pipeline-tests-") as scratch:
     implementation = scratch / "Pipeline.m"
     implementation.write_text(source)
     binary = scratch / "pipeline-tests"
-    subprocess.run(["clang", "-fobjc-arc", "-fblocks", "-Wno-deprecated-declarations", "-I", str(ROOT), str(implementation), str(ROOT / "DYYYDownloadScheduler.m"), "-framework", "Foundation", "-framework", "AVFoundation", "-framework", "ImageIO", "-framework", "CoreServices", "-framework", "CoreGraphics", "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework", "AudioToolbox", "-o", str(binary)], check=True)
+    subprocess.run(["clang", "-fobjc-arc", "-fblocks", "-Wno-deprecated-declarations", "-I", str(ROOT), "-I", str(ROOT / "Core"), "-I", str(ROOT / "Features" / "Comment"), "-I", str(ROOT / "UI"), "-I", str(ROOT / "Settings"), str(implementation), str(ROOT / "Core" / "DYYYDownloadScheduler.m"), "-framework", "Foundation", "-framework", "AVFoundation", "-framework", "ImageIO", "-framework", "CoreServices", "-framework", "CoreGraphics", "-framework", "CoreVideo", "-framework", "CoreMedia", "-framework", "AudioToolbox", "-o", str(binary)], check=True)
     server = FixtureServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

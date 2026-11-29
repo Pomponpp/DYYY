@@ -27,8 +27,8 @@ jobs:
       - name: 行高策略
         run: |
           set -euo pipefail
-          clang -O0 -I . \
-            tests/DetailRowPolicyTests.c DYYYDetailRowPolicy.c \
+          clang -O0 -I . -I Features/Comment \
+            tests/DetailRowPolicyTests.c Features/Comment/DYYYDetailRowPolicy.c \
             -o "$RUNNER_TEMP/t_row"
           "$RUNNER_TEMP/t_row"
 
@@ -36,9 +36,9 @@ jobs:
       - name: 全屏几何
         run: |
           set -euo pipefail
-          clang -fobjc-arc -I . \
+          clang -fobjc-arc -I . -I Features/Fullscreen \
             -framework Foundation -framework CoreGraphics \
-            tests/FullscreenGeometryTests.m DYYYFullscreenGeometry.m \
+            tests/FullscreenGeometryTests.m Features/Fullscreen/DYYYFullscreenGeometry.m \
             -o "$RUNNER_TEMP/t_geo"
           "$RUNNER_TEMP/t_geo"
 
@@ -46,9 +46,9 @@ jobs:
       - name: 异步资源
         run: |
           set -euo pipefail
-          clang -fobjc-arc -I . \
+          clang -fobjc-arc -I . -I Core -I UI -I Features -I Features/Fullscreen \
             -framework Foundation \
-            tests/AsyncResourceTests.m AWMSafeDispatchTimer.m DYYYDownloadScheduler.m \
+            tests/AsyncResourceTests.m Core/AWMSafeDispatchTimer.m Core/DYYYDownloadScheduler.m \
             -o "$RUNNER_TEMP/t_async"
           "$RUNNER_TEMP/t_async"
 

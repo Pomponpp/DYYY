@@ -10,7 +10,10 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$BIN" ] || { echo "文件不存在: $BIN"; exit 1; }
 
 echo "== 提取 hook 目标类 =="
-grep -hoE '^%hook [A-Za-z0-9_.]+' "$REPO"/*.xm | sed 's/^%hook //' | sort -u > /tmp/dyyy_hooks_all.txt
+# 源码已按功能分目录（Core / Features / UI / Settings / Hooks / Diagnostics），
+# 这里用 find 递归，避免只扫根目录漏掉子目录里的 %hook。
+find "$REPO" -name '*.xm' -not -path '*/.theos/*' -not -path '*/tests/*' -print0 | \
+  xargs -0 grep -hoE '^%hook [A-Za-z0-9_.]+' | sed 's/^%hook //' | sort -u > /tmp/dyyy_hooks_all.txt
 TOTAL=$(wc -l < /tmp/dyyy_hooks_all.txt)
 echo "共 $TOTAL 个 hook 目标"
 

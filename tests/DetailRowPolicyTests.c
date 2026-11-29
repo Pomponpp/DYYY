@@ -4,7 +4,7 @@
 //  上 843 → 926），让表高与行高同源；特殊行与非法输入一律透传。
 //  纯 C，宿主机 gcc 可直接编译运行。
 //
-#include "../DYYYDetailRowPolicy.h"
+#include "../Features/Comment/DYYYDetailRowPolicy.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
