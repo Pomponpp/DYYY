@@ -546,34 +546,69 @@ static NSString *DYYYDisplayLocationFromGeoNamesInfo(NSDictionary *locationInfo)
     return nil;
 }
 
-static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLocation, NSString *colorHexString) {
+// 作品发布时间：createTime 秒级时间戳 →「yyyy-MM-dd HH:mm:ss」，按设备时区。
+// 兼容毫秒（13 位）；无效值返回 nil，由调用方决定是否显示。
+static NSString *DYYYFormattedPublishTime(AWEAwemeModel *model) {
+    if (!model) {
+        return nil;
+    }
+    NSNumber *raw = nil;
+    @try {
+        raw = model.createTime;
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+    if (![raw isKindOfClass:NSNumber.class]) {
+        return nil;
+    }
+    NSTimeInterval seconds = raw.doubleValue;
+    if (seconds <= 0) {
+        return nil;
+    }
+    if (seconds > 1e12) {   // 毫秒
+        seconds /= 1000.0;
+    }
+    static NSDateFormatter *formatter = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+      formatter = [[NSDateFormatter alloc] init];
+      formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+      formatter.locale = [NSLocale localeWithLocaleIdentifier:@"zh_CN"];
+    });
+    NSString *text = nil;
+    @synchronized (formatter) {   // NSDateFormatter 非线程安全
+        text = [formatter stringFromDate:[NSDate dateWithTimeIntervalSince1970:seconds]];
+    }
+    return text.length > 0 ? text : nil;
+}
+
+// 整行接管：由「发布时间」和「地区」两段拼成，中间两个空格。
+//
+// 旧实现是「在原文字后面追加 IP属地：xxx」，现在改成完全替换整行——
+// 原生那个「3天前」的相对时间会被日期时间取代。
+// 任一段为空就不占位；两段都空则不动 label。
+static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTime, NSString *displayLocation,
+                                            NSString *colorHexString) {
     if (!label) {
         return;
     }
 
-    NSString *resolvedLocation = displayLocation ?: @"";
-    resolvedLocation = [resolvedLocation stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (resolvedLocation.length == 0) {
-        resolvedLocation = @"未知";
+    NSString *cleanTime = [displayTime ?: @"" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSString *cleanLocation = [displayLocation ?: @"" stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+
+    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithCapacity:2];
+    if (cleanTime.length > 0) {
+        [parts addObject:cleanTime];
+    }
+    if (cleanLocation.length > 0) {
+        [parts addObject:cleanLocation];
+    }
+    if (parts.count == 0) {
+        return;
     }
 
-    NSString *currentLabelText = label.text ?: @"";
-    NSString *newText = nil;
-    NSRange ipRange = [currentLabelText rangeOfString:@"IP属地："];
-    if (ipRange.location != NSNotFound) {
-        NSString *baseText = [currentLabelText substringToIndex:ipRange.location];
-        newText = [NSString stringWithFormat:@"%@IP属地：%@", baseText, resolvedLocation];
-    } else {
-        if (currentLabelText.length > 0) {
-            newText = [NSString stringWithFormat:@"%@  IP属地：%@", currentLabelText, resolvedLocation];
-        } else {
-            newText = [NSString stringWithFormat:@"IP属地：%@", resolvedLocation];
-        }
-    }
-
-    if (newText.length > 0 && ![label.text isEqualToString:newText]) {
-        label.text = newText;
-    } else if (label.text.length == 0) {
+    NSString *newText = [parts componentsJoinedByString:@"  "];
+    if (![label.text isEqualToString:newText]) {
         label.text = newText;
     }
 
@@ -584,7 +619,16 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLoc
     NSString *originalText = label.text ?: @"";
     NSString *cityCode = model.cityCode;
 
+    // 整行接管后不再依赖原始文字，但保留 originalText 供日志与既有分支判断使用。
+    // 时间在这里算一次，异步回调闭包捕获同一个值，保证同一条作品时间显示稳定。
+    NSString *displayTime = DYYYFormattedPublishTime(model);
+
     if (cityCode.length == 0) {
+        // 没有城市码时只显示时间和兜底属地，避免整行空白。
+        NSString *fallbackOnly = [self fallbackLocationFromIPAttribution:model];
+        if (displayTime.length > 0 || fallbackOnly.length > 0) {
+            DYYYApplyDisplayLocationToLabel(label, displayTime, fallbackOnly, colorHexString);
+        }
         return;
     }
 
@@ -638,7 +682,7 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLoc
                   return;
               }
 
-              DYYYApplyDisplayLocationToLabel(label, displayLocation, colorHexString);
+              DYYYApplyDisplayLocationToLabel(label, displayTime, displayLocation, colorHexString);
             });
         } else {
             [CityManager fetchLocationWithGeonameId:cityCode
@@ -687,30 +731,27 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayLoc
                                           return;
                                       }
 
-                                      DYYYApplyDisplayLocationToLabel(label, displayLocation, colorHexString);
+                                      DYYYApplyDisplayLocationToLabel(label, displayTime, displayLocation, colorHexString);
                                     });
                                   }];
         }
     }
 
-    else if (![originalText containsString:cityName]) {
-        BOOL isDirectCity = [provinceName isEqualToString:cityName] || ([cityCode hasPrefix:@"11"] || [cityCode hasPrefix:@"12"] || [cityCode hasPrefix:@"31"] || [cityCode hasPrefix:@"50"]);
-        if (!model.ipAttribution) {
-            if (isDirectCity) {
-                label.text = [NSString stringWithFormat:@"%@  IP属地：%@", originalText, cityName];
-            } else {
-                label.text = [NSString stringWithFormat:@"%@  IP属地：%@ %@", originalText, provinceName, cityName];
-            }
-        } else {
-            BOOL containsProvince = [originalText containsString:provinceName];
-            BOOL containsCity = [originalText containsString:cityName];
-            if (containsProvince && !isDirectCity && !containsCity) {
-                label.text = [NSString stringWithFormat:@"%@ %@", originalText, cityName];
-            } else if (isDirectCity && !containsCity) {
-                label.text = [NSString stringWithFormat:@"%@  IP属地：%@", originalText, cityName];
-            }
+    else {
+        // 整行接管：直辖市只写市名，其余写「省 市」。
+        // 不再与 originalText 做去重比较——那个比较是为「追加」模式服务的，
+        // 接管整行后原始文字会被完全替换，比较没有意义。
+        BOOL isDirectCity = [provinceName isEqualToString:cityName] ||
+                            [cityCode hasPrefix:@"11"] || [cityCode hasPrefix:@"12"] ||
+                            [cityCode hasPrefix:@"31"] || [cityCode hasPrefix:@"50"];
+
+        NSString *regionText = cityName;
+        if (!isDirectCity && provinceName.length > 0 && cityName.length > 0 &&
+            ![provinceName isEqualToString:cityName]) {
+            regionText = [NSString stringWithFormat:@"%@ %@", provinceName, cityName];
         }
-        [DYYYUtils applyColorSettingsToLabel:label colorHexString:colorHexString];
+
+        DYYYApplyDisplayLocationToLabel(label, displayTime, regionText, colorHexString);
     }
 }
 

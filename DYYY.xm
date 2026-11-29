@@ -1929,206 +1929,27 @@ static void DYYYPrepareAvatarActionSublayer(CALayer *parentLayer, CALayer *subla
         labelColorHex = @"random_gradient";
     }
 
-    BOOL boldEnabled = DYYYGetBool(@"DYYYBoldTimestamp");
-    if (boldEnabled && label.font) {
-        UIFont *boldFont = [UIFont boldSystemFontOfSize:label.font.pointSize];
-        label.font = boldFont;
+    if (DYYYGetBool(@"DYYYBoldTimestamp") && label.font) {
+        label.font = [UIFont boldSystemFontOfSize:label.font.pointSize];
     }
 
-    NSString *cityCode = self.model.cityCode;
-    NSString *regionCode = nil;
-    if ([self.model respondsToSelector:@selector(region)]) {
-        regionCode = [self.model performSelector:@selector(region)];
-    }
+    // 发布时间 + 发布地区：实现在 DYYYUtils，这边只负责开关与配色。
+    //
+    // 原先这里有 200 多行内联逻辑（本地表 / GeoNames / 缓存 / 拼接），
+    // 与 DYYYUtils 里同名能力重复，且 Utils 那份更完整（磁盘缓存、1000 条内存缓存、
+    // ipAttribution 兜底、异步过期防护），但从未被调用。
+    // 现在统一走 Utils，Hook 层只做参数准备与布局收尾。
+    [DYYYUtils processAndApplyIPLocationToLabel:label
+                                       forModel:self.model
+                                 withLabelColor:labelColorHex];
 
-    // 【属地探针 · 只读】
-    // 目的是确认抖音给的 cityCode 到底是几位：6 位只到区县（白云区 / 博罗县），
-    // 9 位才能到镇（凤岗镇）。这决定区划表要做几级、能不能满足镇级需求。
-    // 只打印字符串本身，不改任何行为；按 cityCode 去重，避免每帧刷屏。
-    {
-        static NSMutableSet<NSString *> *seenRegionCodes = nil;
-        static dispatch_once_t regionOnceToken;
-        dispatch_once(&regionOnceToken, ^{
-          seenRegionCodes = [NSMutableSet set];
-        });
-
-        NSString *probeKey = cityCode.length > 0 ? cityCode : (regionCode.length > 0 ? regionCode : @"(空)");
-        BOOL shouldLog = NO;
-        @synchronized (seenRegionCodes) {
-            if (seenRegionCodes.count < 40 && ![seenRegionCodes containsObject:probeKey]) {
-                [seenRegionCodes addObject:probeKey];
-                shouldLog = YES;
-            }
-        }
-
-        if (shouldLog) {
-            NSString *ipAttribution = nil;
-            if ([self.model respondsToSelector:@selector(ipAttribution)]) {
-                id value = [self.model performSelector:@selector(ipAttribution)];
-                if ([value isKindOfClass:NSString.class]) {
-                    ipAttribution = value;
-                }
-            }
-            NSLog(@"[DYYY][region-probe] cityCode=%@(%lu位) region=%@ ipAttribution=%@",
-                  cityCode.length > 0 ? cityCode : @"(空)",
-                  (unsigned long)cityCode.length,
-                  regionCode.length > 0 ? regionCode : @"(空)",
-                  ipAttribution.length > 0 ? ipAttribution : @"(空)");
-        }
-    }
-
-    if (cityCode && ([cityCode isEqualToString:@"0"] || [cityCode integerValue] == 0)) {
-        cityCode = nil;
-    }
-
-    static NSCache *locationCache;
-    static NSMutableSet *inFlight;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        locationCache = [[NSCache alloc] init];
-        locationCache.countLimit = 100;
-        inFlight = [[NSMutableSet alloc] init];
-    });
-
-    void (^updateLabelWithLocation)(UILabel *, NSString *) = ^(UILabel *lbl, NSString *location) {
-        if (location.length == 0) return;
-
-        NSString *currentText = lbl.text ?: @"";
-        if ([currentText containsString:location]) return;
-
-        if ([currentText containsString:@"IP属地："]) {
-            NSRange range = [currentText rangeOfString:@"IP属地："];
-            NSString *baseText = [currentText substringToIndex:range.location];
-            lbl.text = [NSString stringWithFormat:@"%@IP属地：%@", baseText, location];
-        } else if (currentText.length > 0) {
-            lbl.text = [NSString stringWithFormat:@"%@  IP属地：%@", currentText, location];
-        }
-
-        [DYYYUtils applyColorSettingsToLabel:lbl colorHexString:labelColorHex];
-    };
-
-    if (cityCode.length == 0 && regionCode.length == 0) {
-        updateLabelWithLocation(label, @"未知地区");
-        return label;
-    }
-
-    NSString *cacheKey = cityCode.length > 0 ? cityCode : regionCode;
-
-    NSString *cachedLocation = [locationCache objectForKey:cacheKey];
-    if (cachedLocation) {
-        updateLabelWithLocation(label, cachedLocation);
-
-        NSString *ipScaleValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYNicknameScale"];
-        if (ipScaleValue.length > 0) {
-            UIFont *originalFont = label.font;
-            CGFloat offset = DYYYGetFloat(@"DYYYIPLabelVerticalOffset");
-            if (offset > 0) {
-                label.transform = CGAffineTransformMakeTranslation(0, -offset);
-            } else {
-                label.transform = CGAffineTransformMakeTranslation(0, -3);
-            }
-            label.font = originalFont;
-        }
-        return label;
-    }
-
-    NSString *displayLocation = nil;
-
-    if (cityCode.length > 0) {
-        displayLocation = [CityManager.sharedInstance getCityNameWithCode:cityCode];
-
-        if (!displayLocation) {
-            @synchronized(inFlight) {
-                if ([inFlight containsObject:cityCode]) {
-                    return label;
-                }
-                [inFlight addObject:cityCode];
-            }
-
-            [CityManager fetchLocationWithGeonameId:cityCode completionHandler:^(NSDictionary *locationInfo, NSError *error) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    @synchronized(inFlight) {
-                        [inFlight removeObject:cityCode];
-                    }
-
-                    NSString *apiLocation = nil;
-
-                    if (!error && locationInfo) {
-                        NSString *localName = locationInfo[@"name"];
-                        NSString *adminName1 = locationInfo[@"adminName1"];
-                        NSString *countryName = locationInfo[@"countryName"];
-
-                        if (![localName isKindOfClass:[NSString class]]) {
-                            localName = nil;
-                        }
-                        if (![adminName1 isKindOfClass:[NSString class]]) {
-                            adminName1 = nil;
-                        }
-                        if (![countryName isKindOfClass:[NSString class]]) {
-                            countryName = nil;
-                        }
-
-                        if (countryName.length > 0) {
-                            if (adminName1.length > 0 && localName.length > 0 && ![countryName isEqualToString:localName]) {
-                                if ([adminName1 isEqualToString:localName]) {
-                                    apiLocation = [NSString stringWithFormat:@"%@ %@", countryName, localName];
-                                } else {
-                                    apiLocation = [NSString stringWithFormat:@"%@ %@ %@", countryName, adminName1, localName];
-                                }
-                            } else if (localName.length > 0 && ![countryName isEqualToString:localName]) {
-                                apiLocation = [NSString stringWithFormat:@"%@ %@", countryName, localName];
-                            } else if (adminName1.length > 0 && ![countryName isEqualToString:adminName1]) {
-                                apiLocation = [NSString stringWithFormat:@"%@ %@", countryName, adminName1];
-                            } else {
-                                apiLocation = countryName;
-                            }
-                        } else if (localName.length > 0) {
-                            apiLocation = localName;
-                        } else if (adminName1.length > 0) {
-                            apiLocation = adminName1;
-                        }
-                    }
-
-                    if (apiLocation.length > 0) {
-                        [locationCache setObject:apiLocation forKey:cacheKey];
-                        updateLabelWithLocation(label, apiLocation);
-                    } else {
-                        if (regionCode.length > 0) {
-                            NSString *fallbackCountry = [CityManager.sharedInstance getCountryNameWithCode:regionCode];
-                            updateLabelWithLocation(label, fallbackCountry);
-                        }
-                    }
-                });
-            }];
-
-            return label;
-        }
-    }
-
-    if (!displayLocation && !cityCode && regionCode.length > 0) {
-        displayLocation = [CityManager.sharedInstance getCountryNameWithCode:regionCode];
-    }
-
-    if (!displayLocation) {
-        displayLocation = @"未知地区";
-        updateLabelWithLocation(label, displayLocation);
-        return label;
-    }
-
-    [locationCache setObject:displayLocation forKey:cacheKey];
-    updateLabelWithLocation(label, displayLocation);
-
+    // 缩放与上移属于布局，留在 Hook 层处理。
     NSString *ipScaleValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYNicknameScale"];
     if (ipScaleValue.length > 0) {
-        UIFont *originalFont = label.font;
         CGFloat offset = DYYYGetFloat(@"DYYYIPLabelVerticalOffset");
-        if (offset > 0) {
-            label.transform = CGAffineTransformMakeTranslation(0, -offset);
-        } else {
-            label.transform = CGAffineTransformMakeTranslation(0, -3);
-        }
-        label.font = originalFont;
+        label.transform = CGAffineTransformMakeTranslation(0, offset > 0 ? -offset : -3);
     }
+
     return label;
 }
 
