@@ -48,7 +48,7 @@ DYYY_FILES += Hooks/DYYYProgressUnderlineFix.xm Diagnostics/DYYYDiagnosticsCore.
 # 只升级抓真 bug 的两项：返回类型不匹配、隐式函数声明。
 # 不加 -Werror=objc-method-access：Logos 的 %new 跨文件天然缺可见声明，
 # 那项告警在拆分后会持续误报，是制造 friction 而不是消除成本。
-DYYY_CFLAGS = -fobjc-arc -w -Werror=return-type -Werror=implicit-function-declaration -ICore -IFeatures -IFeatures/Fullscreen -IFeatures/Comment -IFeatures/Privacy -IFeatures/Login -IFeatures/Hide -IFeatures/Runtime -IUI -ISettings -IDiagnostics
+DYYY_CFLAGS = -fobjc-arc -w -Werror=return-type -Werror=implicit-function-declaration -ICore -IFeatures -IFeatures/Fullscreen -IFeatures/Comment -IFeatures/Privacy -IFeatures/Login -IFeatures/Hide -IFeatures/Runtime -IUI -ISettings -IHooks -IDiagnostics
 DYYY_LDFLAGS = -weak_framework AVFAudio -lz
 DYYY_FRAMEWORKS = CoreAudio
 CXXFLAGS += -std=c++11
