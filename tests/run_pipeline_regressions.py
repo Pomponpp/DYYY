@@ -58,6 +58,19 @@ header = r'''
 #import <math.h>
 #import "DYYYDownloadScheduler.h"
 
+// 生产代码里用到的两个宏来自 DYYYConstants.h / AwemeHeaders.h，
+// 这两个头文件会连带引入一大片 UIKit 依赖，测试环境不需要。
+// 这里就地给出等价的轻量定义：
+//   DYYY_ALBUM_MEDIA_DESCRIPTION_KEY —— 只是个字符串键，照抄原值
+//   DYYYGetBool —— 桩成 NO：唯一用到它的地方是 currentAlbumDescription
+//                  判断是否返回相册描述，返回 nil 走安全分支，不影响流水线测试
+#ifndef DYYY_ALBUM_MEDIA_DESCRIPTION_KEY
+#define DYYY_ALBUM_MEDIA_DESCRIPTION_KEY @"DYYYAlbumMediaDescription"
+#endif
+#ifndef DYYYGetBool
+#define DYYYGetBool(key) NO
+#endif
+
 @interface DYYYToast : NSObject
 @property(nonatomic, assign) BOOL isCancelled;
 @property(nonatomic, assign) BOOL allowSuccessAnimation;
