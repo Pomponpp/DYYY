@@ -52,6 +52,14 @@ jobs:
             -o "$RUNNER_TEMP/t_async"
           "$RUNNER_TEMP/t_async"
 
+      # 从 DYYYManager.m / DYYYUtils.m 现切方法源码，拼成合成文件后编译运行，
+      # 跑一遍真实下载 + 编码 + 元数据写入流程。脚本自带 UIKit 依赖 stub，
+      # 只用 macOS 自带的 8 个 framework，不需要 iOS SDK。
+      - name: 下载与编码流水线
+        run: |
+          set -euo pipefail
+          python3 tests/run_pipeline_regressions.py
+
       # FloatingButtonVisibilityTests 依赖 UIKit（DYYYFloatSpeedButton /
       # DYYYFloatClearButton 都是 UIView 子类），macOS runner 上没有 UIKit，
       # 只能在真机或 iOS Simulator 上跑，故不纳入本工作流。
