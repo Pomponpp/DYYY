@@ -13,13 +13,14 @@ is_direct_build_path() {
             ;;
     esac
 
-    if [[ "$path" != */* ]]; then
-        case "$path" in
-            *.h|*.m|*.mm|*.x|*.xm|*.c|*.cc|*.cpp|*.s|*.S)
-                return 0
-                ;;
-        esac
-    fi
+    # 源码已按功能归置到 Core / Features / UI / Settings / Hooks / Diagnostics 等子目录，
+    # 所以不能再要求「路径不含斜杠」。只按后缀判定即可——
+    # Resources/ 与 layout/ 已在上面单独处理，无需重复排除。
+    case "$path" in
+        *.h|*.m|*.mm|*.x|*.xm|*.c|*.cc|*.cpp|*.s|*.S)
+            return 0
+            ;;
+    esac
 
     return 1
 }
