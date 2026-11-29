@@ -545,3 +545,123 @@ dh - dm   # ← 声明了没实现
 
 **写检查脚本时，正则一定要处理多行方法签名（拼接到 `{` 或 `;`），
 否则只取到第一段选择器，比对必然失败。**
+
+---
+
+## 28. 目录归置后 CI 完全不触发（两个陷阱，缺一不可）
+
+把源码从根目录搬到 `Core/` `Features/` `UI/` `Settings/` `Hooks/` `Diagnostics/` 之后，
+**改了源码却不出构建**。原因是两处独立的路径判断都只认根目录：
+
+### 28.1 workflow 的 on.push.paths
+
+```yaml
+paths:
+  - '*.xm'      # ← 只匹配根目录
+```
+
+**改成 `**/*.xm`。** GitHub Actions 的 `**/` 可以匹配零层，根目录文件仍然计入。
+`build.yml` 的 10 个后缀、`tests.yml` 的 3 个后缀都要改。
+
+### 28.2 .github/scripts/build-relevance.sh（更隐蔽）
+
+```bash
+if [[ "$path" != */* ]]; then      # ← 要求路径不含斜杠
+    case "$path" in *.xm|*.m|...) return 0;;
+```
+
+`changes` job 用它判断"这次改动和构建有关吗"。归置后所有源码路径都带斜杠，
+**全部被判为无关 → 输出 `should_build=false` → build job 直接 skipped**。
+
+诡异之处：**构建显示 success，但没有 artifact**，后续发布因为找不到 artifact 而失败
+（`Unable to resolve artifact name for run NNN`）。
+
+**修法**：去掉目录限制，只按后缀判定。`Resources/*` / `layout/*` 由前面的 case 单独处理。
+
+**排查口诀**：改了源码不出构建 → 先看 `on.push.paths`，再看 `build-relevance.sh`；
+出构建但没产物 → 看 `changes` job 的 `should_build` 输出。
+
+---
+
+## 29. 设置项的条目和它的 cellTappedBlock 必须同组
+
+`DYYYSettings.xm` 里每个分类是一个数组（`appearanceSettings` / `videoSettings` / ...），
+各自有独立的 `for (NSDictionary *dict in xxxSettings)` 循环。
+
+**条目在哪一组，覆盖逻辑就必须写在哪一组的循环里。**
+
+案例：`DYYYDanmuColorMode` 条目在 `appearanceSettings`，
+但它的 Picker 覆盖被写进了 `videoSettings` 的循环里 —— **那个循环遍历不到它**，
+于是走 `cellType 26` 的默认处理，弹出来是文本输入框。
+
+**注意 `appearanceSettings` 的循环原本只有 `createSettingItem` + `addObject`，
+没有 if-else 链**，所以要就地加判断。
+
+**验证方法**：改完在设置里点一下，形状对不对（下拉 / 输入框 / 开关）。
+
+---
+
+## 30. 自己创建的 UILabel 默认是黑字，颜色应用不能加守卫
+
+```objc
+UILabel *label = [[UILabel alloc] init];   // textColor 默认 blackColor
+label.text = @"12:34/56:78";               // 不设颜色 → 黑
+```
+
+正确做法是**无条件**调用颜色应用：
+
+```objc
+[DYYYUtils applyColorSettingsToLabel:label colorHexString:colorScheme seed:nil];
+// colorScheme 为 nil 时内部会走白色分支
+```
+
+**错误做法**（我踩过）：
+
+```objc
+if (colorScheme.length > 0) {              // ← 空值整段跳过
+    [DYYYUtils applyColorSettingsToLabel:...];
+}
+```
+
+**结果：颜色值留空时，标签保持 UILabel 默认黑**，表现为"固定颜色模式默认是黑色"。
+
+**规则**：`applyColorSettingsToLabel:` 自身已经处理了 nil/空串（走白色），
+**调用方不要再加长度守卫**。
+
+---
+
+## 31. 改布局坐标必须对照实机诊断包，不能凭公式推
+
+给进度条时间标签做「上/下方 4 档」时，我按"距进度条 3pt"重新算基准：
+
+| 版本 | 上方档位 y | 标签底边 |
+|---|---|---|
+| 初版 | `MinY - 12.5` = 181.6 | **压住进度条 2.5pt** |
+| 我改的 | `MinY - labelHeight - 3` = 176.1 | 距进度条 3pt |
+
+**上移 5.5pt 就顶进了文案区（y≈140~180），视觉上和时间文案重叠。**
+
+用户反馈"原来的不重叠，改了才重叠"，说明**初版那个 -12.5 是刻意压着进度条的**，
+不是随手写的。抬高看起来更"规范"，实际破坏了既有视觉平衡。
+
+**教训**：
+- 布局常量改动前先用诊断包量出关联元素的实际坐标（进度条 y、文案区范围、标签尺寸）
+- 看似"更合理"的间距，可能正好撞进另一块内容
+- 用户说"原来不这样"时，优先恢复原值而不是继续推导
+
+---
+
+## 32. 补功能前先查底层能力是否已存在
+
+这轮要给「颜色模式」补 6 种，以为要新写两种（固定彩虹 / 自定义渐变）。
+查 `_staticGradientColorsForHexString:` 才发现：
+
+```objc
+if (hex == "rainbow" || "#rainbow")  return _baseRainbowColors;   // 固定彩虹，早就支持
+if (hex 含逗号) { 解析 ≥2 色 → 返回 }                            // 自定义渐变，早就支持
+```
+
+**六种模式的实际能力一直都在，缺的只是一个可见的选择器 UI。**
+
+**教训**：改功能前先读解析层/工具层，看目标能力是不是已经实现、
+只是没暴露到 UI。否则容易重复造一套。
