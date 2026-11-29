@@ -163,6 +163,14 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
     return NO;
 }
 
+// 声明给编译器看。
+// %new 方法只在 %hook 块内定义，没有 @interface 条目，编译器在 layoutSubviews
+// 里调用时会报 no visible @interface declares the selector。
+// 这里补一个 Category 声明（不实现），与 %new 的定义并存即可。
+@interface AWEFeedProgressSlider (DYYYProgressMask)
+- (void)dyyy_applyProgressSliderMasks;
+@end
+
 %hook AWEFeedProgressSlider
 
 // 整条透明度 + 只显示已播轨道，都用 layer.mask 实现。
