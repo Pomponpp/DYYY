@@ -1003,6 +1003,12 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 - (void)layoutSubviews;
 @end
 
+/// 全屏适配的静态模糊层（顶部/底部各一块，挂在视频播放器 TTPlayerView 里）。
+/// 全屏模式下应当隐藏，否则底栏区域会呈现模糊而非透明。
+@interface AWEAllScreenAdaptionStaticBlurView : UIView
+@property(nonatomic, assign) NSInteger positionType;
+@end
+
 @interface AWEFeedTopBarContainer : UIView
 /// 顶栏红点场景样式（位宽 Q，即 NSUInteger 枚举）。
 /// 「隐藏顶栏红点」通过 setter 强制 0 + getter 返回 0 双保险实现。

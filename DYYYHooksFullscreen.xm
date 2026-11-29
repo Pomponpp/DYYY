@@ -499,3 +499,23 @@ static char kDYYYCell843CountKey;
 }
 
 %end
+
+// 全屏模式下隐藏「全屏适配静态模糊层」。
+//
+// 诊断包 di.zip 视图树显示：这两块模糊挂在视频播放器 TTPlayerView 内部，
+// 不在 AWENormalModeTabBar 的子树里 —— 所以 DYYYFullscreenCoordinator 的
+// 底栏清理逻辑（它只遍历底栏子树）根本扫不到，表现为「推荐页底栏模糊、
+// 详情页透明」的差异（详情页播放器结构不同，没有这套模糊层）。
+//
+// 全屏本来就是要让内容铺满、底栏透明，这两块模糊属于反效果，直接隐藏。
+%hook AWEAllScreenAdaptionStaticBlurView
+
+- (void)layoutSubviews {
+    %orig;
+    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+        self.hidden = YES;
+    }
+}
+
+%end
+

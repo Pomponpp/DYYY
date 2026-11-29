@@ -629,14 +629,8 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
     // 时间在这里算一次，异步回调闭包捕获同一个值，保证同一条作品时间显示稳定。
     NSString *displayTime = DYYYFormattedPublishTime(model);
 
-    // 颜色随机种子：用作品唯一标识，保证同一条作品的随色/渐变/旋转彩虹
-    // 在刷新、返回、重进之后都保持一致。取不到就传 nil（退回真随机）。
+    // 不传种子：随机类颜色按设计「每次刷新重新随机」，这才是随机的本意。
     NSString *colorSeed = nil;
-    @try {
-        colorSeed = model.awemeID;
-    } @catch (__unused NSException *exception) {
-        colorSeed = nil;
-    }
 
     if (cityCode.length == 0) {
         // 没有城市码时只显示时间和兜底属地，避免整行空白。
@@ -2336,6 +2330,45 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
 }
 
 // FNV-1a：把任意字符串折成稳定的 64 位种子。空串/nil → 0（表示无种子）。
++ (NSArray<NSString *> *)colorModeOptions {
+    return @[ @"固定颜色", @"随机纯色", @"随机渐变", @"固定彩虹", @"自定义渐变", @"旋转彩虹" ];
+}
+
++ (NSString *)colorSchemeForMode:(NSString *)mode
+                       fixedValue:(NSString *)fixedValue
+                    gradientValue:(NSString *)gradientValue {
+    NSString *normalizedMode = [mode isKindOfClass:NSString.class] ? mode : nil;
+    if (normalizedMode.length == 0) {
+        normalizedMode = @"固定颜色";
+    }
+
+    if ([normalizedMode isEqualToString:@"随机纯色"]) {
+        return @"random";
+    }
+    if ([normalizedMode isEqualToString:@"随机渐变"]) {
+        return @"random_gradient";
+    }
+    if ([normalizedMode isEqualToString:@"固定彩虹"]) {
+        return @"rainbow";
+    }
+    if ([normalizedMode isEqualToString:@"旋转彩虹"]) {
+        return @"rainbow_rotating";
+    }
+    if ([normalizedMode isEqualToString:@"自定义渐变"]) {
+        NSString *cleanGradient = [gradientValue isKindOfClass:NSString.class]
+                                      ? [gradientValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+                                      : nil;
+        // 解析层要求至少两个色，这里不做额外校验，交给它兜底。
+        return cleanGradient.length > 0 ? cleanGradient : nil;
+    }
+
+    // 固定颜色（含未知模式）
+    NSString *cleanFixed = [fixedValue isKindOfClass:NSString.class]
+                               ? [fixedValue stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]]
+                               : nil;
+    return cleanFixed.length > 0 ? cleanFixed : nil;
+}
+
 + (uint64_t)colorSeedFromString:(NSString *)string {
     if (![string isKindOfClass:NSString.class] || string.length == 0) {
         return 0;

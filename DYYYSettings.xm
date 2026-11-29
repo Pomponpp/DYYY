@@ -892,9 +892,22 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
             @"detail" : @"",
             @"cellType" : @26,
             @"imageName" : @"ic_playertime_outlined_20"},
+          @{@"identifier" : @"DYYYProgressColorMode",
+            @"title" : @"进度条时间颜色模式",
+            @"subTitle" : @"六选一。固定颜色与自定义渐变才需要填下面的值",
+            @"detail" : @"",
+            @"cellType" : @26,
+            @"imageName" : @"ic_playertime_outlined_20"},
           @{@"identifier" : @"DYYYProgressLabelColor",
-            @"title" : @"进度条时间颜色",
+            @"title" : @"进度条时间颜色值",
+            @"subTitle" : @"仅「固定颜色」模式使用。支持 #RRGGBB 与 #AARRGGBB",
             @"detail" : @"十六进制",
+            @"cellType" : @26,
+            @"imageName" : @"ic_playertime_outlined_20"},
+          @{@"identifier" : @"DYYYProgressGradientColors",
+            @"title" : @"进度条时间渐变值",
+            @"subTitle" : @"仅「自定义渐变」模式使用，2–8 个颜色用英文逗号分隔",
+            @"detail" : @"FF0000,00FF00,0000FF",
             @"cellType" : @26,
             @"imageName" : @"ic_playertime_outlined_20"},
           @{@"identifier" : @"DYYYProgressSliderOpacity",
@@ -980,9 +993,22 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
             @"detail" : @"",
             @"cellType" : @26,
             @"imageName" : @"ic_tag_outlined_20"},
+          @{@"identifier" : @"DYYYRegionColorMode",
+            @"title" : @"属地标签颜色模式",
+            @"subTitle" : @"六选一。固定颜色与自定义渐变才需要填下面的值",
+            @"detail" : @"",
+            @"cellType" : @26,
+            @"imageName" : @"ic_location_outlined_20"},
           @{@"identifier" : @"DYYYLabelColor",
-            @"title" : @"属地标签颜色",
+            @"title" : @"属地标签颜色值",
+            @"subTitle" : @"仅「固定颜色」模式使用。支持 #RRGGBB 与 #AARRGGBB",
             @"detail" : @"十六进制",
+            @"cellType" : @26,
+            @"imageName" : @"ic_location_outlined_20"},
+          @{@"identifier" : @"DYYYRegionGradientColors",
+            @"title" : @"属地标签渐变值",
+            @"subTitle" : @"仅「自定义渐变」模式使用，2–8 个颜色用英文逗号分隔",
+            @"detail" : @"FF0000,00FF00,0000FF",
             @"cellType" : @26,
             @"imageName" : @"ic_location_outlined_20"},
           @{
@@ -1033,6 +1059,25 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
                                                DYYYNormalizeSpeedSettingsForRequiredSpeeds();
                                                [item refreshCell];
                                              }];
+              };
+          }
+
+          else if ([item.identifier isEqualToString:@"DYYYProgressColorMode"] ||
+                   [item.identifier isEqualToString:@"DYYYRegionColorMode"]) {
+              NSString *savedMode = [[NSUserDefaults standardUserDefaults] objectForKey:item.identifier];
+              item.detail = savedMode ?: @"固定颜色";
+              __weak AWESettingItemModel *weakItem = item;
+              item.cellTappedBlock = ^{
+                __strong AWESettingItemModel *strongItem = weakItem;
+                if (!strongItem || !strongItem.isEnable) return;
+                [DYYYOptionsSelectionView showWithPreferenceKey:strongItem.identifier
+                                                   optionsArray:[DYYYUtils colorModeOptions]
+                                                     headerText:@"选择颜色模式"
+                                                 onPresentingVC:topView()
+                                               selectionChanged:^(NSString *selectedValue) {
+                                                 strongItem.detail = selectedValue;
+                                                 [strongItem refreshCell];
+                                               }];
               };
           }
 

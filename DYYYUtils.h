@@ -312,6 +312,26 @@ NS_ASSUME_NONNULL_BEGIN
  * 由任意字符串生成稳定的 64 位种子（FNV-1a）。
  * 空串/ nil 返回 0，表示「无种子」。
  */
+/**
+ * 把「颜色模式 + 颜色值 + 渐变值」折算成 colorFromSchemeHexString: 认识的方案字符串。
+ *
+ * 六种模式与折算结果：
+ *   固定颜色      → 固定颜色值（十六进制）
+ *   随机纯色      → random
+ *   随机渐变      → random_gradient
+ *   固定彩虹      → rainbow
+ *   自定义渐变    → 渐变值（形如 FF0000,00FF00,0000FF）
+ *   旋转彩虹      → rainbow_rotating
+ *
+ * mode 为空或不认识时按「固定颜色」处理，固定颜色值为空时返回 nil（表示不改变颜色）。
+ */
++ (NSString *)colorSchemeForMode:(NSString *)mode
+                       fixedValue:(NSString *)fixedValue
+                    gradientValue:(NSString *)gradientValue;
+
+/// 六种模式的显示名，顺序即选择器顺序。
++ (NSArray<NSString *> *)colorModeOptions;
+
 + (uint64_t)colorSeedFromString:(NSString *)string;
 
 + (void)applyColorSettingsToLabel:(UILabel *)label colorHexString:(NSString *)colorHexString;

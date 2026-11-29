@@ -747,15 +747,17 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
         : MAX(CGRectGetMaxX(sliderFrameInParent) - labelWidth, CGRectGetMinX(sliderFrameInParent));
     label.frame = CGRectMake(labelX, labelYPosition, labelWidth, labelHeight);
 
-    NSString *labelColorHex = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYProgressLabelColor"];
-    // 颜色种子：用作品的 awemeID，保证随机纯色/渐变/旋转彩虹在刷新后不换色。
-    NSString *colorSeed = nil;
-    @try {
-        colorSeed = [model valueForKey:@"awemeID"];
-    } @catch (__unused NSException *exception) {
-        colorSeed = nil;
+    // 颜色：模式 + 固定值 + 渐变值 三者折算成方案字符串。
+    // 旧数据（直接把 random_gradient 之类存进颜色框）没有模式键，会走「固定颜色」分支
+    // 把原值原样透传，仍由解析层识别，保持向后兼容。
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString *colorScheme = [DYYYUtils colorSchemeForMode:[defaults objectForKey:@"DYYYProgressColorMode"]
+                                               fixedValue:[defaults objectForKey:@"DYYYProgressLabelColor"]
+                                            gradientValue:[defaults objectForKey:@"DYYYProgressGradientColors"]];
+    // 不传种子：随机类颜色按设计「每次刷新重新随机」，这才是随机的本意。
+    if (colorScheme.length > 0) {
+        [DYYYUtils applyColorSettingsToLabel:label colorHexString:colorScheme seed:nil];
     }
-    [DYYYUtils applyColorSettingsToLabel:label colorHexString:labelColorHex seed:colorSeed];
 }
 
 @end
@@ -1917,9 +1919,17 @@ static void DYYYPrepareAvatarActionSublayer(CALayer *parentLayer, CALayer *subla
         return label;
     }
 
-    NSString *labelColorHex = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYLabelColor"];
+    // 颜色：模式 + 固定值 + 渐变值 三者折算。
+    // 向后兼容：旧版用「属地随机渐变」开关 + 直接把 random_gradient 写进颜色框，
+    // 这里保留开关优先级——开关开着就强制随机渐变，否则走新模式折算。
+    NSUserDefaults *regionDefaults = [NSUserDefaults standardUserDefaults];
+    NSString *labelColorHex = nil;
     if (DYYYGetBool(@"DYYYEnableRandomGradient")) {
         labelColorHex = @"random_gradient";
+    } else {
+        labelColorHex = [DYYYUtils colorSchemeForMode:[regionDefaults objectForKey:@"DYYYRegionColorMode"]
+                                          fixedValue:[regionDefaults objectForKey:@"DYYYLabelColor"]
+                                       gradientValue:[regionDefaults objectForKey:@"DYYYRegionGradientColors"]];
     }
 
     if (DYYYGetBool(@"DYYYBoldTimestamp") && label.font) {
@@ -8230,10 +8240,8 @@ static void findTargetViewInView(UIView *view) {
         if (DYYYGetBool(@"DYYYDanmuRainbowRotating")) {
             danmuColor = @"rainbow_rotating";
         }
-        // 种子用弹幕文本本身：同一条弹幕在任何时刻都得到同一组颜色，
-        // 不同弹幕仍然各不相同（符合"随机弹幕色"的预期）。
-        NSString *danmuSeed = self.text;
-        [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor seed:danmuSeed];
+        // 同样不传种子：每次渲染重新随机。
+        [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor seed:nil];
     } else {
         %orig(textColor);
     }

@@ -146,7 +146,9 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
             [DYYYSettingItem itemWithTitle:@"进度条时间样式" key:@"DYYYScheduleStyle" type:DYYYSettingItemTypePicker],
             [DYYYSettingItem itemWithTitle:@"进度条时间内容" key:@"DYYYScheduleContent" type:DYYYSettingItemTypePicker],
             [DYYYSettingItem itemWithTitle:@"进度纵轴位置" key:@"DYYYTimelineVerticalPosition" type:DYYYSettingItemTypeTextField placeholder:@"0"],
-            [DYYYSettingItem itemWithTitle:@"进度条时间颜色" key:@"DYYYProgressLabelColor" type:DYYYSettingItemTypeTextField placeholder:@"十六进制，8 位含透明度"],
+            [DYYYSettingItem itemWithTitle:@"进度条时间颜色模式" key:@"DYYYProgressColorMode" type:DYYYSettingItemTypePicker],
+            [DYYYSettingItem itemWithTitle:@"进度条时间颜色值" key:@"DYYYProgressLabelColor" type:DYYYSettingItemTypeTextField placeholder:@"仅固定颜色用，如 FF0000"],
+            [DYYYSettingItem itemWithTitle:@"进度条时间渐变值" key:@"DYYYProgressGradientColors" type:DYYYSettingItemTypeTextField placeholder:@"仅自定义渐变用，如 FF0000,00FF00"],
             [DYYYSettingItem itemWithTitle:@"进度条透明度" key:@"DYYYProgressSliderOpacity" type:DYYYSettingItemTypePicker],
             [DYYYSettingItem itemWithTitle:@"只显示已播轨道" key:@"DYYYProgressPlayedOnly" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"隐藏视频进度" key:@"DYYYHideVideoProgress" type:DYYYSettingItemTypeSwitch],
@@ -171,7 +173,9 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
             [DYYYSettingItem itemWithTitle:@"通知圆角半径" key:@"DYYYNotificationCornerRadius" type:DYYYSettingItemTypeTextField placeholder:@"默认12"],
             [DYYYSettingItem itemWithTitle:@"时间属地显示" key:@"DYYYEnableArea" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"国外解析账号" key:@"DYYYGeonamesUsername" type:DYYYSettingItemTypeTextField placeholder:@"需填写才能解析国外"],
-            [DYYYSettingItem itemWithTitle:@"时间标签颜色" key:@"DYYYLabelColor" type:DYYYSettingItemTypeTextField placeholder:@"十六进制"],
+            [DYYYSettingItem itemWithTitle:@"属地标签颜色模式" key:@"DYYYRegionColorMode" type:DYYYSettingItemTypePicker],
+            [DYYYSettingItem itemWithTitle:@"属地标签颜色值" key:@"DYYYLabelColor" type:DYYYSettingItemTypeTextField placeholder:@"仅固定颜色用，如 FF0000"],
+            [DYYYSettingItem itemWithTitle:@"属地标签渐变值" key:@"DYYYRegionGradientColors" type:DYYYSettingItemTypeTextField placeholder:@"仅自定义渐变用，如 FF0000,00FF00"],
             [DYYYSettingItem itemWithTitle:@"属地随机渐变" key:@"DYYYEnableRandomGradient" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"隐藏系统顶栏" key:@"DYYYHideStatusbar" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"关注二次确认" key:@"DYYYFollowTips" type:DYYYSettingItemTypeSwitch],
@@ -462,6 +466,8 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
     } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
         // 内容：剩余（倒计时）/ 完整（已播 / 总时长）
         return @[ @"完整", @"剩余" ];
+    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"]) {
+        return [DYYYUtils colorModeOptions];
     } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
         // 整条进度条透明度，步进 10
         NSMutableArray *opacities = [NSMutableArray array];
@@ -487,6 +493,8 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         return value ?: @"左端 · 上方";
     } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
         return value ?: @"完整";
+    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"]) {
+        return value ?: @"固定颜色";
     } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
         return [NSString stringWithFormat:@"%@%%", value ?: @"100"];
     }
@@ -504,6 +512,8 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         return @"左端 · 上方";
     } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
         return @"完整";
+    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"]) {
+        return @"固定颜色";
     } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
         return @"100";
     }
