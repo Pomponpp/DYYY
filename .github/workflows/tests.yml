@@ -1,0 +1,57 @@
+name: logic tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '*.h'
+      - '*.m'
+      - '*.c'
+      - 'tests/**'
+      - '.github/workflows/tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  logic-tests:
+    runs-on: macos-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # 纯 C，零 iOS 依赖：行高策略（原生压缩高 → 撑高目标的映射规则）
+      - name: 行高策略
+        run: |
+          set -euo pipefail
+          clang -O0 -I . \
+            tests/DetailRowPolicyTests.c DYYYDetailRowPolicy.c \
+            -o "$RUNNER_TEMP/t_row"
+          "$RUNNER_TEMP/t_row"
+
+      # 只依赖 Foundation + CoreGraphics，macOS 自带
+      - name: 全屏几何
+        run: |
+          set -euo pipefail
+          clang -fobjc-arc -I . \
+            -framework Foundation -framework CoreGraphics \
+            tests/FullscreenGeometryTests.m DYYYFullscreenGeometry.m \
+            -o "$RUNNER_TEMP/t_geo"
+          "$RUNNER_TEMP/t_geo"
+
+      # 只依赖 Foundation + GCD，验证定时器与下载调度队列
+      - name: 异步资源
+        run: |
+          set -euo pipefail
+          clang -fobjc-arc -I . \
+            -framework Foundation \
+            tests/AsyncResourceTests.m AWMSafeDispatchTimer.m DYYYDownloadScheduler.m \
+            -o "$RUNNER_TEMP/t_async"
+          "$RUNNER_TEMP/t_async"
+
+      # FloatingButtonVisibilityTests 依赖 UIKit（DYYYFloatSpeedButton /
+      # DYYYFloatClearButton 都是 UIView 子类），macOS runner 上没有 UIKit，
+      # 只能在真机或 iOS Simulator 上跑，故不纳入本工作流。
