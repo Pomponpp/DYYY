@@ -7,6 +7,7 @@
 //
 
 #import "DYYYShared.h"
+#import "DYYYGlassPlate.h"
 #import "DYYYTargets.h"
 #import <QuartzCore/QuartzCore.h>
 #import <AVFoundation/AVFoundation.h>
@@ -144,6 +145,15 @@
 - (void)didMoveToSuperview {
     %orig;
     applyTopBarTransparency(self);
+}
+
+- (void)layoutSubviews {
+    %orig;
+    // 液态玻璃：只铺顶栏这 44pt，不延伸到状态栏。幂等，不重复叠加。
+    [DYYYGlassPlate syncGlassOnView:self
+                             fromTop:YES
+                           toggleKey:@"DYYYTopGlass"
+                             blurKey:@"DYYYTopGlassBlur"];
 }
 - (void)setAlpha:(CGFloat)alpha {
     NSString *transparentValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTopBarTransparent"];

@@ -34,6 +34,7 @@
 #import "DYYYToast.h"
 #import "DYYYUtils.h"
 #import "DYYYSettingsHelper.h"
+#import "DYYYGlassPlate.h"
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYCommentBlurCoordinator.h"
 #import "DYYYFloatingButtonCoordinator.h"
@@ -6448,6 +6449,12 @@ static Class tabBarButtonClass = nil;
 
 - (void)layoutSubviews {
     %orig;
+
+    // 液态玻璃：挂在最底层，只在开关打开时创建。幂等，不会重复叠加。
+    [DYYYGlassPlate syncGlassOnView:self
+                             fromTop:NO
+                           toggleKey:@"DYYYBottomGlass"
+                             blurKey:@"DYYYBottomGlassBlur"];
 
     if (originalTabBarHeight == kInvalidHeight) {
         NSLog(@"[DYYY] layoutSubviews: Fallback! originalTabBarHeight initialization triggered.");

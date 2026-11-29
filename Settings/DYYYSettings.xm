@@ -841,6 +841,38 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
             @"cellType" : @6,
             @"imageName" : @"ic_dansquare_outlined_20"},
           @{
+              @"identifier" : @"DYYYBottomGlass",
+              @"title" : @"底栏液态玻璃",
+              @"subTitle" : @"低系统仿 iOS 26 玻璃效果，与「隐藏底栏背景」可共存",
+              @"detail" : @"",
+              @"cellType" : @37,
+              @"imageName" : @"ic_tabbar_outlined_20"
+          },
+          @{
+              @"identifier" : @"DYYYBottomGlassBlur",
+              @"title" : @"底栏玻璃模糊度",
+              @"subTitle" : @"0–100，默认 85",
+              @"detail" : @"85",
+              @"cellType" : @26,
+              @"imageName" : @"ic_tabbar_outlined_20"
+          },
+          @{
+              @"identifier" : @"DYYYTopGlass",
+              @"title" : @"顶栏液态玻璃",
+              @"subTitle" : @"只铺顶栏 44pt，不覆盖状态栏",
+              @"detail" : @"",
+              @"cellType" : @37,
+              @"imageName" : @"ic_topbar_outlined_20"
+          },
+          @{
+              @"identifier" : @"DYYYTopGlassBlur",
+              @"title" : @"顶栏玻璃模糊度",
+              @"subTitle" : @"0–100，默认 85",
+              @"detail" : @"85",
+              @"cellType" : @26,
+              @"imageName" : @"ic_topbar_outlined_20"
+          },
+          @{
               @"identifier" : @"DYYYDanmuColorMode",
               @"title" : @"弹幕颜色模式",
               @"subTitle" : @"六选一。固定颜色与自定义渐变才需要填下面的值",

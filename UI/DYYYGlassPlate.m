@@ -27,6 +27,42 @@ static UIImage *DYYYGlassImageFromBase64(const char *base64, CGFloat cap, CGSize
                                  resizingMode:UIImageResizingModeStretch];
 }
 
+// 用关联对象把玻璃层绑在宿主上，避免重复叠加。
+static const void *kDYYYGlassPlateKey = &kDYYYGlassPlateKey;
+
++ (void)syncGlassOnView:(UIView *)host
+                fromTop:(BOOL)fromTop
+              toggleKey:(NSString *)toggleKey
+                blurKey:(NSString *)blurKey {
+    if (!host) return;
+
+    BOOL enabled = toggleKey.length > 0 && [[NSUserDefaults standardUserDefaults] boolForKey:toggleKey];
+    DYYYGlassPlate *plate = objc_getAssociatedObject(host, kDYYYGlassPlateKey);
+
+    if (!enabled) {
+        if (plate) {
+            [plate removeFromSuperview];
+            objc_setAssociatedObject(host, kDYYYGlassPlateKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+
+    if (!plate || plate.superview != host) {
+        if (plate) [plate removeFromSuperview];
+        plate = [[DYYYGlassPlate alloc] initWithFrame:host.bounds fromTop:fromTop];
+        // 放到最底层：玻璃必须在所有内容之下，否则会盖住按钮和文字。
+        [host insertSubview:plate atIndex:0];
+        objc_setAssociatedObject(host, kDYYYGlassPlateKey, plate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    } else {
+        plate.frame = host.bounds;
+    }
+
+    NSInteger percent = [[NSUserDefaults standardUserDefaults] integerForKey:blurKey];
+    if (percent <= 0) percent = 85;   // 未设置时给一个偏实的默认值
+    plate.blurPercent = MIN(100, MAX(0, percent)) / 100.0;
+    [plate refreshAppearance];
+}
+
 @implementation DYYYGlassPlate {
     UIVisualEffectView *_blur;
     UIViewPropertyAnimator *_blurAnimator;

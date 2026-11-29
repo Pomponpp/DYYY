@@ -35,6 +35,21 @@ NS_ASSUME_NONNULL_BEGIN
 /// 设置变化后刷新配色/贴图比例。
 - (void)refreshAppearance;
 
+/**
+ * 把玻璃层挂到宿主视图最底层，并按设置刷新。
+ *
+ * host      —— 顶栏或底栏视图
+ * fromTop   —— YES 顶栏（自上而下渐隐）/ NO 底栏（自下而上渐隐）
+ * toggleKey —— 开关的 NSUserDefaults key，关闭时玻璃层移除
+ * blurKey   —— 模糊度（0–100）的 NSUserDefaults key
+ *
+ * 幂等：重复调用只会更新已有实例，不会叠加。
+ */
++ (void)syncGlassOnView:(UIView *)host
+                fromTop:(BOOL)fromTop
+              toggleKey:(NSString *)toggleKey
+                blurKey:(NSString *)blurKey;
+
 @end
 
 NS_ASSUME_NONNULL_END

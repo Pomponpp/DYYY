@@ -137,6 +137,10 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         @[
             [DYYYSettingItem itemWithTitle:@"视频背景颜色" key:@"DYYYVideoBGColor" type:DYYYSettingItemTypeTextField placeholder:@"十六进制"],
             [DYYYSettingItem itemWithTitle:@"启用弹幕改色" key:@"DYYYEnableDanmuColor" type:DYYYSettingItemTypeSwitch],
+            [DYYYSettingItem itemWithTitle:@"底栏液态玻璃" key:@"DYYYBottomGlass" type:DYYYSettingItemTypeSwitch],
+            [DYYYSettingItem itemWithTitle:@"底栏玻璃模糊度" key:@"DYYYBottomGlassBlur" type:DYYYSettingItemTypeTextField placeholder:@"0–100，默认 85"],
+            [DYYYSettingItem itemWithTitle:@"顶栏液态玻璃" key:@"DYYYTopGlass" type:DYYYSettingItemTypeSwitch],
+            [DYYYSettingItem itemWithTitle:@"顶栏玻璃模糊度" key:@"DYYYTopGlassBlur" type:DYYYSettingItemTypeTextField placeholder:@"0–100，默认 85"],
             [DYYYSettingItem itemWithTitle:@"弹幕颜色模式" key:@"DYYYDanmuColorMode" type:DYYYSettingItemTypePicker],
             [DYYYSettingItem itemWithTitle:@"弹幕颜色值" key:@"DYYYDanmuColor" type:DYYYSettingItemTypeTextField placeholder:@"仅固定颜色用，如 FF0000"],
             [DYYYSettingItem itemWithTitle:@"弹幕渐变值" key:@"DYYYDanmuGradientColors" type:DYYYSettingItemTypeTextField placeholder:@"仅自定义渐变用，如 FF0000,00FF00"],
