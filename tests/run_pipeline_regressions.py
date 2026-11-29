@@ -33,6 +33,7 @@ prefixes = [
     "- (BOOL)addMetadataToPhoto:", "- (void)writeLivePhotoMetadataToVideo:",
     "- (AVMetadataItem *)createContentIdentifierMetadataItem:", "- (AVAssetWriterInput *)createStillImageTimeAssetWriterInput",
     "- (AVMetadataItem *)createStillImageTimeMetadataItem", "+ (void)createVideoFromImage:",
+    "+ (NSString *)currentAlbumDescription",
 ]
 methods = [method(manager, prefix) for prefix in prefixes]
 # 抓 class extension（@interface DYYYManager ()），不要抓分类。
@@ -45,7 +46,7 @@ ext_end = manager.index("@end", ext_start)
 ext_block = manager[ext_start:ext_end]
 # 只保留 @property 行：extension 本身不能直接塞进生成的 @interface 里（会嵌套非法）
 properties = "\n".join(line for line in ext_block.splitlines() if line.strip().startswith("@property"))
-utility_methods = [method(utils, prefix) for prefix in ["+ (NSURL *)uniqueTemporaryFileURLWithFileName:", "+ (CGRect)rectForImageAspectFit:"]]
+utility_methods = [method(utils, prefix) for prefix in ["+ (NSURL *)uniqueTemporaryFileURLWithFileName:", "+ (CGRect)rectForImageAspectFit:", "+ (NSArray<AVMetadataItem *> *)metadataItemsByAppendingDescription:"]]
 header = r'''
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
@@ -174,7 +175,7 @@ int main(int argc, const char **argv) {
         assert([AVAsset assetWithURL:video].tracks.count > 0);
         __block NSUInteger conversions = 0;
         for (NSString *identifier in @[NSUUID.UUID.UUIDString, NSUUID.UUID.UUIDString]) {
-            [manager useAssetWriter:photo video:video identifier:identifier complete:^(BOOL success, NSString *photoFile, NSString *videoFile, NSError *error) {
+            [manager useAssetWriter:photo video:video identifier:identifier albumDescription:@"pipeline-test" complete:^(BOOL success, NSString *photoFile, NSString *videoFile, NSError *error) {
                 assert(success && !error && NSThread.isMainThread);
                 NSURL *photoURL = [NSURL fileURLWithPath:photoFile];
                 NSURL *videoURL = [NSURL fileURLWithPath:videoFile];
@@ -190,7 +191,7 @@ int main(int argc, const char **argv) {
                 conversions++;
             }];
         }
-        [manager useAssetWriter:[NSURL fileURLWithPath:@"/nonexistent/dyyy-test-image"] video:video identifier:@"invalid" complete:^(BOOL success, NSString *photoFile, NSString *videoFile, NSError *error) {
+        [manager useAssetWriter:[NSURL fileURLWithPath:@"/nonexistent/dyyy-test-image"] video:video identifier:@"invalid" albumDescription:@"pipeline-test" complete:^(BOOL success, NSString *photoFile, NSString *videoFile, NSError *error) {
             assert(!success && !photoFile && !videoFile && error);
             conversions++;
         }];
