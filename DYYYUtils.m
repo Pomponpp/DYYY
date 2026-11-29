@@ -595,7 +595,7 @@ static NSString *DYYYFormattedPublishTime(AWEAwemeModel *model) {
 // 原生那个「3天前」的相对时间会被日期时间取代。
 // 任一段为空就不占位；两段都空则不动 label。
 static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTime, NSString *displayLocation,
-                                            NSString *colorHexString) {
+                                            NSString *colorHexString, NSString *colorSeed) {
     if (!label) {
         return;
     }
@@ -629,11 +629,20 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
     // 时间在这里算一次，异步回调闭包捕获同一个值，保证同一条作品时间显示稳定。
     NSString *displayTime = DYYYFormattedPublishTime(model);
 
+    // 颜色随机种子：用作品唯一标识，保证同一条作品的随色/渐变/旋转彩虹
+    // 在刷新、返回、重进之后都保持一致。取不到就传 nil（退回真随机）。
+    NSString *colorSeed = nil;
+    @try {
+        colorSeed = model.awemeID;
+    } @catch (__unused NSException *exception) {
+        colorSeed = nil;
+    }
+
     if (cityCode.length == 0) {
         // 没有城市码时只显示时间和兜底属地，避免整行空白。
         NSString *fallbackOnly = [self fallbackLocationFromIPAttribution:model];
         if (displayTime.length > 0 || fallbackOnly.length > 0) {
-            DYYYApplyDisplayLocationToLabel(label, displayTime, fallbackOnly, colorHexString);
+            DYYYApplyDisplayLocationToLabel(label, displayTime, fallbackOnly, colorHexString, colorSeed);
         }
         return;
     }
@@ -687,7 +696,7 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
                   return;
               }
 
-              DYYYApplyDisplayLocationToLabel(label, displayTime, displayLocation, colorHexString);
+              DYYYApplyDisplayLocationToLabel(label, displayTime, displayLocation, colorHexString, colorSeed);
             });
         } else {
             [CityManager fetchLocationWithGeonameId:cityCode
@@ -736,7 +745,7 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
                                           return;
                                       }
 
-                                      DYYYApplyDisplayLocationToLabel(label, displayTime, displayLocation, colorHexString);
+                                      DYYYApplyDisplayLocationToLabel(label, displayTime, displayLocation, colorHexString, colorSeed);
                                     });
                                   }];
         }
@@ -749,7 +758,7 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
         // 旧实现是在原生文字后面追加，需要 provinceName 补上下文；
         // 整行接管后只保留 cityName 即可。
         NSString *regionText = cityName;
-        DYYYApplyDisplayLocationToLabel(label, displayTime, regionText, colorHexString);
+        DYYYApplyDisplayLocationToLabel(label, displayTime, regionText, colorHexString, colorSeed);
     }
 }
 
@@ -1917,6 +1926,12 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
 }
 
 + (void)applyColorSettingsToLabel:(UILabel *)label colorHexString:(NSString *)colorHexString {
+    [self applyColorSettingsToLabel:label colorHexString:colorHexString seed:nil];
+}
+
++ (void)applyColorSettingsToLabel:(UILabel *)label
+                   colorHexString:(NSString *)colorHexString
+                            seed:(NSString *)seed {
     if (!label)
         return;
 
@@ -1974,7 +1989,7 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
             [attributedText boundingRectWithSize:maxTextSize options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading context:nil];
         CGFloat actualTextWidth = MAX(1.0, ceil(textRect.size.width));
 
-        UIColor *finalTextColor = [self colorFromSchemeHexString:colorHexString targetWidth:actualTextWidth];
+        UIColor *finalTextColor = [self colorFromSchemeHexString:colorHexString targetWidth:actualTextWidth seed:[self colorSeedFromString:seed]];
 
         if (finalTextColor) {
             [attributedText addAttribute:NSForegroundColorAttributeName value:finalTextColor range:fullRange];
@@ -2030,6 +2045,12 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
 }
 
 + (UIColor *)colorFromSchemeHexString:(NSString *)hexString targetWidth:(CGFloat)targetWidth {
+    return [self colorFromSchemeHexString:hexString targetWidth:targetWidth seed:0];
+}
+
++ (UIColor *)colorFromSchemeHexString:(NSString *)hexString
+                          targetWidth:(CGFloat)targetWidth
+                                 seed:(uint64_t)seed {
     if (!hexString || hexString.length == 0) {
         return [UIColor whiteColor];
     }
@@ -2039,11 +2060,21 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
 
     // 1. 处理随机纯色（不缓存）
     if ([lowercaseHexString isEqualToString:@"random"] || [lowercaseHexString isEqualToString:@"#random"]) {
-        return [self _randomColor];
+        return [self _randomColorWithSeed:seed];
     }
     // 2. 处理随机渐变（不缓存）
     if ([lowercaseHexString isEqualToString:@"random_gradient"] || [lowercaseHexString isEqualToString:@"#random_gradient"]) {
-        NSArray<UIColor *> *randomGradientColors = @[ [self _randomColor], [self _randomColor], [self _randomColor] ];
+        // 三个色由 seed 依次派生，保证同一 seed 得到同一组渐变。
+        NSArray<UIColor *> *randomGradientColors = nil;
+        if (seed == 0) {
+            randomGradientColors = @[ [self _randomColor], [self _randomColor], [self _randomColor] ];
+        } else {
+            randomGradientColors = @[
+                [self _randomColorWithSeed:seed],
+                [self _randomColorWithSeed:seed ^ 0x9E3779B97F4A7C15ULL],
+                [self _randomColorWithSeed:seed ^ 0xC2B2AE3D27D4EB4FULL]
+            ];
+        }
         CGSize patternSize = CGSizeMake(MAX(1.0, ceil(targetWidth)), 1);
         UIImage *gradientImage = [self _imageWithGradientColors:randomGradientColors size:patternSize];
         if (gradientImage) {
@@ -2059,7 +2090,9 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
         if (count == 0)
             return [UIColor whiteColor];
 
-        uint_fast64_t currentRotationIndex = atomic_fetch_add(&_rainbowRotationCounter, 1) % count;
+        // 有种子时用种子决定旋转起点（同一条作品固定），无种子时退回自增（每次不同）。
+        uint_fast64_t currentRotationIndex = (seed != 0) ? (uint_fast64_t)(seed % count)
+                                                          : (atomic_fetch_add(&_rainbowRotationCounter, 1) % count);
 
         NSString *cacheKey = [NSString stringWithFormat:@"%@_%.0f_idx_%llu", lowercaseHexString, quantizedWidth, currentRotationIndex];
 
@@ -2299,7 +2332,52 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
  * @return 随机生成的 UIColor 对象。
  */
 + (UIColor *)_randomColor {
-    return [UIColor colorWithRed:(CGFloat)arc4random_uniform(256) / 255.0 green:(CGFloat)arc4random_uniform(256) / 255.0 blue:(CGFloat)arc4random_uniform(256) / 255.0 alpha:1.0];
+    return [self _randomColorWithSeed:0];
+}
+
+// FNV-1a：把任意字符串折成稳定的 64 位种子。空串/nil → 0（表示无种子）。
++ (uint64_t)colorSeedFromString:(NSString *)string {
+    if (![string isKindOfClass:NSString.class] || string.length == 0) {
+        return 0;
+    }
+    uint64_t hash = 14695981039346656037ULL;
+    NSUInteger length = string.length;
+    for (NSUInteger i = 0; i < length; i++) {
+        hash ^= (uint64_t)[string characterAtIndex:i];
+        hash *= 1099511628211ULL;
+    }
+    return hash == 0 ? 1 : hash;
+}
+
+// seed == 0 → 保持原先的真随机（arc4random），供未传种子的调用点使用。
+// seed != 0 → 用 LCG 从种子推出一组确定性的 RGB，同一个种子永远得到同一个颜色。
++ (UIColor *)_randomColorWithSeed:(uint64_t)seed {
+    if (seed == 0) {
+        return [UIColor colorWithRed:(CGFloat)arc4random_uniform(256) / 255.0
+                               green:(CGFloat)arc4random_uniform(256) / 255.0
+                                blue:(CGFloat)arc4random_uniform(256) / 255.0
+                               alpha:1.0];
+    }
+    uint64_t state = seed;
+    const uint64_t multiplier = 6364136223846793005ULL;
+    const uint64_t increment = 1442695040888963407ULL;
+
+    state = state * multiplier + increment;
+    CGFloat red = (CGFloat)((state >> 33) & 0xFF) / 255.0;
+    state = state * multiplier + increment;
+    CGFloat green = (CGFloat)((state >> 33) & 0xFF) / 255.0;
+    state = state * multiplier + increment;
+    CGFloat blue = (CGFloat)((state >> 33) & 0xFF) / 255.0;
+
+    // 太暗的颜色在深色视频上几乎看不见，抬一个下限。
+    CGFloat brightness = (red + green + blue) / 3.0;
+    if (brightness < 0.35) {
+        CGFloat lift = 0.35 - brightness;
+        red = MIN(1.0, red + lift);
+        green = MIN(1.0, green + lift);
+        blue = MIN(1.0, blue + lift);
+    }
+    return [UIColor colorWithRed:red green:green blue:blue alpha:1.0];
 }
 
 // 私有辅助方法：根据指定的起始索引获取旋转状态的彩虹颜色数组

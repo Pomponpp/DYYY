@@ -165,6 +165,8 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 @property(nonatomic, strong) NSArray<AWEImageAlbumImageModel *> *albumImages;
 @property(nonatomic, assign) NSInteger currentImageIndex;
 @property(nonatomic, assign) NSInteger awemeType;
+/// 作品唯一标识（红点/颜色随机种子等场景用）。
+@property(nonatomic, strong) NSString *awemeID;
 @property(nonatomic, strong) NSString *cityCode;
 @property(nonatomic, strong) NSString *ipAttribution;
 @property(nonatomic, strong) id currentAweme;

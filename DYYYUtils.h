@@ -295,6 +295,25 @@ NS_ASSUME_NONNULL_BEGIN
                         currentTime:(CGFloat)currentTime
                       totalDuration:(CGFloat)totalDuration;
 
+/**
+ * 同上，但带随机种子。
+ *
+ * 六种模式里「随机纯色 / 随机渐变 / 旋转彩虹」原本用 arc4random / 自增计数器，
+ * 同一个元素每次刷新都换颜色，返回上一页再进来又变。传入 seed 后这三个模式
+ * 变成确定性的：同一个 seed 永远得到同一组颜色。
+ *
+ * seed 一般传作品标识（AWEAwemeModel.identifier）；传 nil 或空串则保持原先的真随机行为。
+ */
++ (void)applyColorSettingsToLabel:(UILabel *)label
+                   colorHexString:(NSString *)colorHexString
+                            seed:(NSString *)seed;
+
+/**
+ * 由任意字符串生成稳定的 64 位种子（FNV-1a）。
+ * 空串/ nil 返回 0，表示「无种子」。
+ */
++ (uint64_t)colorSeedFromString:(NSString *)string;
+
 + (void)applyColorSettingsToLabel:(UILabel *)label colorHexString:(NSString *)colorHexString;
 + (void)applyStrokeToLabel:(UILabel *)label strokeColor:(UIColor *)strokeColor strokeWidth:(CGFloat)strokeWidth;
 + (void)applyShadowToLabel:(UILabel *)label shadow:(NSShadow *)shadow;

@@ -748,7 +748,14 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
     label.frame = CGRectMake(labelX, labelYPosition, labelWidth, labelHeight);
 
     NSString *labelColorHex = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYProgressLabelColor"];
-    [DYYYUtils applyColorSettingsToLabel:label colorHexString:labelColorHex];
+    // 颜色种子：用作品的 awemeID，保证随机纯色/渐变/旋转彩虹在刷新后不换色。
+    NSString *colorSeed = nil;
+    @try {
+        colorSeed = [model valueForKey:@"awemeID"];
+    } @catch (__unused NSException *exception) {
+        colorSeed = nil;
+    }
+    [DYYYUtils applyColorSettingsToLabel:label colorHexString:labelColorHex seed:colorSeed];
 }
 
 @end
@@ -8223,7 +8230,10 @@ static void findTargetViewInView(UIView *view) {
         if (DYYYGetBool(@"DYYYDanmuRainbowRotating")) {
             danmuColor = @"rainbow_rotating";
         }
-        [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor];
+        // 种子用弹幕文本本身：同一条弹幕在任何时刻都得到同一组颜色，
+        // 不同弹幕仍然各不相同（符合"随机弹幕色"的预期）。
+        NSString *danmuSeed = self.text;
+        [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor seed:danmuSeed];
     } else {
         %orig(textColor);
     }
