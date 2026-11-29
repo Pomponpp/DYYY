@@ -882,14 +882,31 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
               @"imageName" : @"ic_playertime_outlined_20"
           },
           @{@"identifier" : @"DYYYScheduleStyle",
-            @"title" : @"进度时长样式",
+            @"title" : @"进度条时间样式",
+            @"detail" : @"",
+            @"cellType" : @26,
+            @"imageName" : @"ic_playertime_outlined_20"},
+          @{@"identifier" : @"DYYYScheduleContent",
+            @"title" : @"进度条时间内容",
             @"detail" : @"",
             @"cellType" : @26,
             @"imageName" : @"ic_playertime_outlined_20"},
           @{@"identifier" : @"DYYYProgressLabelColor",
-            @"title" : @"进度标签颜色",
+            @"title" : @"进度条时间颜色",
             @"detail" : @"十六进制",
             @"cellType" : @26,
+            @"imageName" : @"ic_playertime_outlined_20"},
+          @{@"identifier" : @"DYYYProgressSliderOpacity",
+            @"title" : @"进度条透明度",
+            @"subTitle" : @"整条进度条的透明度，不影响时间文字",
+            @"detail" : @"100",
+            @"cellType" : @26,
+            @"imageName" : @"ic_playertime_outlined_20"},
+          @{@"identifier" : @"DYYYProgressPlayedOnly",
+            @"title" : @"只显示已播轨道",
+            @"subTitle" : @"隐藏未播放的那段轨道",
+            @"detail" : @"",
+            @"cellType" : @37,
             @"imageName" : @"ic_playertime_outlined_20"},
           @{@"identifier" : @"DYYYTimelineVerticalPosition",
             @"title" : @"进度纵轴位置",
@@ -1020,16 +1037,54 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
 
           else if ([item.identifier isEqualToString:@"DYYYScheduleStyle"]) {
               NSString *savedStyle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYScheduleStyle"];
-              item.detail = savedStyle ?: @"默认";
+              item.detail = savedStyle ?: @"左端 · 上方";
               item.cellTappedBlock = ^{
-                NSArray *styleOptions = @[ @"进度条两侧上下", @"进度条左侧剩余", @"进度条左侧完整", @"进度条右侧剩余", @"进度条右侧完整" ];
+                NSArray *styleOptions = @[ @"左端 · 上方", @"左端 · 下方", @"右端 · 上方", @"右端 · 下方" ];
 
                 [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYScheduleStyle"
                                                    optionsArray:styleOptions
-                                                     headerText:@"选择进度时长样式"
+                                                     headerText:@"选择进度条时间样式"
                                                  onPresentingVC:topView()
                                                selectionChanged:^(NSString *selectedValue) {
                                                  item.detail = selectedValue;
+                                                 [item refreshCell];
+                                               }];
+              };
+          }
+
+          else if ([item.identifier isEqualToString:@"DYYYScheduleContent"]) {
+              NSString *savedContent = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYScheduleContent"];
+              item.detail = savedContent ?: @"完整";
+              item.cellTappedBlock = ^{
+                NSArray *contentOptions = @[ @"剩余", @"完整" ];
+
+                [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYScheduleContent"
+                                                   optionsArray:contentOptions
+                                                     headerText:@"选择进度条时间内容"
+                                                 onPresentingVC:topView()
+                                               selectionChanged:^(NSString *selectedValue) {
+                                                 item.detail = selectedValue;
+                                                 [item refreshCell];
+                                               }];
+              };
+          }
+
+          else if ([item.identifier isEqualToString:@"DYYYProgressSliderOpacity"]) {
+              NSString *savedOpacity = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYProgressSliderOpacity"];
+              item.detail = savedOpacity.length > 0 ? [savedOpacity stringByAppendingString:@"%"] : @"100%";
+              item.cellTappedBlock = ^{
+                // 0–100 的整数百分比，存成字符串保持与其它数值项一致
+                NSMutableArray *opacityOptions = [NSMutableArray array];
+                for (NSInteger v = 0; v <= 100; v += 10) {
+                    [opacityOptions addObject:[NSString stringWithFormat:@"%ld", (long)v]];
+                }
+
+                [DYYYOptionsSelectionView showWithPreferenceKey:@"DYYYProgressSliderOpacity"
+                                                   optionsArray:opacityOptions
+                                                     headerText:@"选择进度条透明度（%）"
+                                                 onPresentingVC:topView()
+                                               selectionChanged:^(NSString *selectedValue) {
+                                                 item.detail = [selectedValue stringByAppendingString:@"%"];
                                                  [item refreshCell];
                                                }];
               };

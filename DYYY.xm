@@ -641,8 +641,10 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
 }
 
 - (void)dyyy_updateScheduleLabelsLegacyWithCurrentTime:(CGFloat)currentTime totalDuration:(CGFloat)totalDuration model:(id)model {
+    UIView *parentView = self.superview;
+
+    // 关掉总开关时把两个旧 tag 都清掉（兼容历史版本残留）
     if (!DYYYGetBool(@"DYYYShowScheduleDisplay")) {
-        UIView *parentView = self.superview;
         if (parentView) {
             [[parentView viewWithTag:10001] removeFromSuperview];
             [[parentView viewWithTag:10002] removeFromSuperview];
@@ -651,34 +653,30 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
     }
 
     if (![NSThread isMainThread]) {
-        __weak __typeof(self) weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
-          [weakSelf dyyy_updateScheduleLabelsLegacyWithCurrentTime:currentTime totalDuration:totalDuration model:model];
+          [self dyyy_updateScheduleLabelsLegacyWithCurrentTime:currentTime totalDuration:totalDuration model:model];
         });
         return;
     }
 
-    UIView *parentView = self.superview;
     if (!parentView) {
         return;
     }
 
-    NSString *scheduleStyle = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYScheduleStyle"];
-    BOOL showRightRemainingTime = [scheduleStyle isEqualToString:@"进度条右侧剩余"];
-    BOOL showRightCompleteTime = [scheduleStyle isEqualToString:@"进度条右侧完整"];
-    BOOL showLeftRemainingTime = [scheduleStyle isEqualToString:@"进度条左侧剩余"];
-    BOOL showLeftCompleteTime = [scheduleStyle isEqualToString:@"进度条左侧完整"];
+    // 位置：4 档（左端/右端 × 上方/下方），不再有「两端」——同一时刻只显示一个标签。
+    NSString *style = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYScheduleStyle"] ?: @"左端 · 上方";
+    BOOL onLeft = ![style containsString:@"右端"];
+    BOOL below = [style containsString:@"下方"];
 
-    BOOL shouldShowLeftLabel = !showRightRemainingTime && !showRightCompleteTime;
-    BOOL shouldShowRightLabel = !showLeftRemainingTime && !showLeftCompleteTime;
+    // 内容：剩余（倒计时）或完整（已播/总时长）
+    NSString *content = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYScheduleContent"] ?: @"完整";
+    BOOL showRemaining = [content containsString:@"剩余"];
 
-    CGFloat modelDuration = [self dyyy_legacyModelDurationInSeconds:model];
-    CGFloat effectiveTotalDuration = totalDuration > 0 ? totalDuration : modelDuration;
+    CGFloat effectiveCurrentTime = currentTime;
+    CGFloat effectiveTotalDuration = totalDuration;
     if (effectiveTotalDuration < 0) {
         effectiveTotalDuration = 0;
     }
-
-    CGFloat effectiveCurrentTime = currentTime;
     if (effectiveCurrentTime < 0) {
         effectiveCurrentTime = 0;
     }
@@ -690,79 +688,57 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
     if (CGRectGetWidth(sliderFrameInParent) <= 1.0 || CGRectGetHeight(sliderFrameInParent) <= 1.0) {
         return;
     }
-    CGFloat labelYPosition = CGRectGetMinY(sliderFrameInParent) + [self dyyy_legacyScheduleVerticalOffset];
+
     CGFloat labelHeight = 15.0;
     UIFont *labelFont = [UIFont systemFontOfSize:8];
+    CGFloat verticalOffset = [self dyyy_legacyScheduleVerticalOffset];
+
+    // 基准位置：上方 = 底边贴进度条顶边；下方 = 顶边贴进度条底边。
+    // verticalOffset 仍作为额外微调，语义与旧版一致（正值向下）。
+    CGFloat baseY = below ? CGRectGetMaxY(sliderFrameInParent) : (CGRectGetMinY(sliderFrameInParent) - labelHeight);
+    CGFloat labelYPosition = baseY + verticalOffset;
+
+    NSString *labelText = nil;
+    if (showRemaining) {
+        labelText = [self dyyy_legacyFormatTimeFromSeconds:MAX(effectiveTotalDuration - effectiveCurrentTime, 0)];
+    } else {
+        labelText = [NSString stringWithFormat:@"%@/%@",
+                                               [self dyyy_legacyFormatTimeFromSeconds:effectiveCurrentTime],
+                                               [self dyyy_legacyFormatTimeFromSeconds:effectiveTotalDuration]];
+    }
+
+    // 统一只维护 tag 10001 这一个标签；10002 属于旧「两端」模式的残留，见到就清。
+    UILabel *label = (UILabel *)[parentView viewWithTag:10001];
+    if (label && ![label isKindOfClass:[UILabel class]]) {
+        [label removeFromSuperview];
+        label = nil;
+    }
+    UIView *legacyRight = [parentView viewWithTag:10002];
+    if (legacyRight) {
+        [legacyRight removeFromSuperview];
+    }
+
+    if (!label) {
+        label = [[UILabel alloc] init];
+        label.backgroundColor = [UIColor clearColor];
+        label.tag = 10001;
+        [parentView addSubview:label];
+    }
+    label.font = labelFont;
+
+    if (![label.text isEqualToString:labelText]) {
+        label.text = labelText;
+    }
+    [label sizeToFit];
+
+    CGFloat labelWidth = CGRectGetWidth(label.bounds);
+    CGFloat labelX = onLeft
+        ? CGRectGetMinX(sliderFrameInParent)
+        : MAX(CGRectGetMaxX(sliderFrameInParent) - labelWidth, CGRectGetMinX(sliderFrameInParent));
+    label.frame = CGRectMake(labelX, labelYPosition, labelWidth, labelHeight);
+
     NSString *labelColorHex = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYProgressLabelColor"];
-
-    UILabel *leftLabel = (UILabel *)[parentView viewWithTag:10001];
-    if (leftLabel && ![leftLabel isKindOfClass:[UILabel class]]) {
-        [leftLabel removeFromSuperview];
-        leftLabel = nil;
-    }
-
-    if (shouldShowLeftLabel) {
-        if (!leftLabel) {
-            leftLabel = [[UILabel alloc] init];
-            leftLabel.backgroundColor = [UIColor clearColor];
-            leftLabel.tag = 10001;
-            [parentView addSubview:leftLabel];
-        }
-        leftLabel.font = labelFont;
-
-        NSString *newLeftText = nil;
-        if (showLeftRemainingTime) {
-            newLeftText = [self dyyy_legacyFormatTimeFromSeconds:MAX(effectiveTotalDuration - effectiveCurrentTime, 0)];
-        } else if (showLeftCompleteTime) {
-            newLeftText = [NSString stringWithFormat:@"%@/%@", [self dyyy_legacyFormatTimeFromSeconds:effectiveCurrentTime], [self dyyy_legacyFormatTimeFromSeconds:effectiveTotalDuration]];
-        } else {
-            newLeftText = [self dyyy_legacyFormatTimeFromSeconds:effectiveCurrentTime];
-        }
-
-        if (![leftLabel.text isEqualToString:newLeftText]) {
-            leftLabel.text = newLeftText;
-        }
-        [leftLabel sizeToFit];
-        leftLabel.frame = CGRectMake(CGRectGetMinX(sliderFrameInParent), labelYPosition, CGRectGetWidth(leftLabel.bounds), labelHeight);
-        [DYYYUtils applyColorSettingsToLabel:leftLabel colorHexString:labelColorHex];
-    } else {
-        [leftLabel removeFromSuperview];
-    }
-
-    UILabel *rightLabel = (UILabel *)[parentView viewWithTag:10002];
-    if (rightLabel && ![rightLabel isKindOfClass:[UILabel class]]) {
-        [rightLabel removeFromSuperview];
-        rightLabel = nil;
-    }
-
-    if (shouldShowRightLabel) {
-        if (!rightLabel) {
-            rightLabel = [[UILabel alloc] init];
-            rightLabel.backgroundColor = [UIColor clearColor];
-            rightLabel.tag = 10002;
-            [parentView addSubview:rightLabel];
-        }
-        rightLabel.font = labelFont;
-
-        NSString *newRightText = nil;
-        if (showRightRemainingTime) {
-            newRightText = [self dyyy_legacyFormatTimeFromSeconds:MAX(effectiveTotalDuration - effectiveCurrentTime, 0)];
-        } else if (showRightCompleteTime) {
-            newRightText = [NSString stringWithFormat:@"%@/%@", [self dyyy_legacyFormatTimeFromSeconds:effectiveCurrentTime], [self dyyy_legacyFormatTimeFromSeconds:effectiveTotalDuration]];
-        } else {
-            newRightText = [self dyyy_legacyFormatTimeFromSeconds:effectiveTotalDuration];
-        }
-
-        if (![rightLabel.text isEqualToString:newRightText]) {
-            rightLabel.text = newRightText;
-        }
-        [rightLabel sizeToFit];
-        CGFloat rightLabelX = MAX(CGRectGetMaxX(sliderFrameInParent) - CGRectGetWidth(rightLabel.bounds), CGRectGetMinX(sliderFrameInParent));
-        rightLabel.frame = CGRectMake(rightLabelX, labelYPosition, CGRectGetWidth(rightLabel.bounds), labelHeight);
-        [DYYYUtils applyColorSettingsToLabel:rightLabel colorHexString:labelColorHex];
-    } else {
-        [rightLabel removeFromSuperview];
-    }
+    [DYYYUtils applyColorSettingsToLabel:label colorHexString:labelColorHex];
 }
 
 @end

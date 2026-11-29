@@ -709,6 +709,8 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 @property(nonatomic, strong) UIView *leftLabelUI;
 @property(nonatomic, strong) UIView *rightLabelUI;
 @property(nonatomic) AWEPlayInteractionProgressController *progressSliderDelegate;
+/// 未播放的那段轨道（底色层）。「只显示已播轨道」就是给它挂全透明 mask。
+@property(nonatomic, strong) UIView *sliderRightView;
 - (void)applyWidthPercentToSubviews:(CGFloat)widthPercent;
 @end
 

@@ -168,15 +168,54 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
 - (void)layoutSubviews {
     %orig;
     DYYYApplyFloatClearProgressStateToView(self);
+    [self dyyy_applyProgressSliderMasks];
+}
 
-    // 群聊「拖动时进度条上移」探针：只记录纵向位置变化。
-    // 宽度随播放进度变化，不记录，避免刷屏。
-    static CGFloat lastY = -99999;
-    CGFloat y = self.frame.origin.y;
-    if (fabs(y - lastY) > 0.5) {
-        lastY = y;
-        NSLog(@"[DYYY][prog] 滑块 y=%.1f h=%.1f super=%@",
-              y, self.frame.size.height, NSStringFromClass([self.superview class]));
+// 整条透明度 + 只显示已播轨道，都用 layer.mask 实现。
+//
+// 为什么不用 alpha / backgroundColor / hidden：
+//   · setAlpha: 被抖音和我们自己的「强制显示」逻辑占用（见下面那个方法），写了会被覆盖
+//   · 轨道颜色由 updateSliderFrame:...minColor:maxColor:... 每次更新时写入
+//   · mask 是抖音不碰的地方，最稳
+//
+// 两个 mask 作用在不同图层，互不冲突：
+//   self.layer.mask            → 整条进度条
+//   sliderRightView.layer.mask → 未播放的那段轨道
+%new
+- (void)dyyy_applyProgressSliderMasks {
+    // ① 整条透明度（设置项 0–100，缺省 100）
+    CGFloat opacity = 1.0;
+    NSString *opacityValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYProgressSliderOpacity"];
+    if ([opacityValue isKindOfClass:NSString.class] && opacityValue.length > 0) {
+        CGFloat percent = opacityValue.doubleValue;
+        if (percent >= 0.0 && percent <= 100.0) {
+            opacity = percent / 100.0;
+        }
+    }
+    if (opacity < 0.999) {
+        UIView *maskView = [[UIView alloc] initWithFrame:self.bounds];
+        maskView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:opacity];
+        maskView.userInteractionEnabled = NO;
+        self.layer.mask = maskView.layer;
+    } else if (self.layer.mask) {
+        self.layer.mask = nil;
+    }
+
+    // ② 只显示已播轨道：把未播放的那段底轨整体隐藏
+    UIView *rightTrack = nil;
+    if ([self respondsToSelector:@selector(sliderRightView)]) {
+        rightTrack = self.sliderRightView;
+    }
+    if (!rightTrack) {
+        return;
+    }
+    if (DYYYGetBool(@"DYYYProgressPlayedOnly")) {
+        UIView *trackMask = [[UIView alloc] initWithFrame:rightTrack.bounds];
+        trackMask.backgroundColor = [UIColor clearColor];   // alpha=0 → 整层不可见
+        trackMask.userInteractionEnabled = NO;
+        rightTrack.layer.mask = trackMask.layer;
+    } else if (rightTrack.layer.mask) {
+        rightTrack.layer.mask = nil;
     }
 }
 
