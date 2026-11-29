@@ -617,13 +617,15 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
 }
 
 - (CGFloat)dyyy_legacyScheduleVerticalOffset {
-    CGFloat verticalOffset = -12.5;
+    // 默认 0：上下档位各自有「距进度条 3pt」的基准位置，这里只做额外微调。
+    //
+    // 旧实现默认 -12.5，且用 `configuredOffset != 0` 判断——0 被当成「未设置」
+    // 而回退到 -12.5，导致把设置迁成 0 也无效，档位永远偏在进度条上方。
+    // 现在只要设置里存了值就直接用，包括 0。
+    CGFloat verticalOffset = 0;
     NSString *offsetValueString = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTimelineVerticalPosition"];
     if (offsetValueString.length > 0) {
-        CGFloat configuredOffset = [offsetValueString floatValue];
-        if (configuredOffset != 0) {
-            verticalOffset = configuredOffset;
-        }
+        verticalOffset = [offsetValueString floatValue];
     }
     return verticalOffset;
 }
@@ -697,9 +699,12 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
     UIFont *labelFont = [UIFont systemFontOfSize:8];
     CGFloat verticalOffset = [self dyyy_legacyScheduleVerticalOffset];
 
-    // 基准位置：上方 = 底边贴进度条顶边；下方 = 顶边贴进度条底边。
-    // verticalOffset 仍作为额外微调，语义与旧版一致（正值向下）。
-    CGFloat baseY = below ? CGRectGetMaxY(sliderFrameInParent) : (CGRectGetMinY(sliderFrameInParent) - labelHeight);
+    // 基准：上方 = 底边距进度条顶边 3pt；下方 = 顶边距进度条底边 3pt。
+    // 进度条本体只有 4pt 高，1pt 视觉上等于贴着，3pt 能分开又不占地方。
+    // verticalOffset（进度纵轴位置）作为额外微调叠加，默认已迁移为 0。
+    CGFloat labelGap = 3.0;
+    CGFloat baseY = below ? (CGRectGetMaxY(sliderFrameInParent) + labelGap)
+                          : (CGRectGetMinY(sliderFrameInParent) - labelHeight - labelGap);
     CGFloat labelYPosition = baseY + verticalOffset;
 
     NSString *labelText = nil;
@@ -10153,6 +10158,8 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
     // 诊断浮层：启动早期一次性安装（hidden 待命），不抢焦点、不参与转场
     DYYYDiagnosticsOverlayInstall();
     [DYYYDiagnostics installUncaughtExceptionHandler];
+    // 一次性设置迁移（幂等）：进度纵轴位置旧默认 -12.5 的语义已变，重置为 0。
+    [DYYYSettingsHelper migrateLegacySettingsIfNeeded];
     // 41.1 优化：启动自检关键 hook 类存在性，改版失效时日志直接给出缺失类清单。
     // 注意：%ctor 执行时抖音自己的 ObjC 类可能尚未全部注册（dyld 尚未完成其初始化），
     // 立即检查会产生"类未找到"误报。延后到启动完成后执行，保证结果可信。

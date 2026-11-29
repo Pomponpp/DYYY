@@ -10,6 +10,18 @@
  * @param key 设置键名
  * @return 布尔值设置
  */
+/**
+ * 一次性设置迁移（幂等，可反复调用）。
+ *
+ * 「进度纵轴位置」DYYYTimelineVerticalPosition 的语义变过：
+ * 旧版是给「上方」档位用的绝对偏移（默认 -12.5）；新版上下档位各有自己的基准
+ * 位置（距进度条 3pt），该值只做额外微调，默认应为 0。
+ * 旧默认 -12.5 直接沿用会让档位又跑偏，这里把它重置为 0。
+ *
+ * 只处理恰好等于旧默认值的情况——用户手工调过的其它数值保持不动。
+ */
++ (void)migrateLegacySettingsIfNeeded;
+
 + (BOOL)getUserDefaults:(NSString *)key;
 
 /**

@@ -911,7 +911,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
             @"imageName" : @"ic_playertime_outlined_20"},
           @{@"identifier" : @"DYYYTimelineVerticalPosition",
             @"title" : @"进度纵轴位置",
-            @"detail" : @"-12.5",
+            @"detail" : @"0",
             @"cellType" : @26,
             @"imageName" : @"ic_playertime_outlined_20"},
           @{@"identifier" : @"DYYYHideVideoProgress",

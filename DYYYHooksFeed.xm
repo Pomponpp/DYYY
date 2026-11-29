@@ -119,6 +119,27 @@
 
 %end
 
+// 隐藏顶栏红点。
+//
+// 定位依据（诊断包 181727 视图树）：
+//   AWEHPTopTabItemBadgeContentView   46.67×44   ← 红点容器
+//     └─ UIView (39.67, 12) 0×0
+//          └─ DUXBadge (-1,-5) 8×8              ← 红点本体
+//
+// 原先误以为由 AWEFeedTopBarContainer 的 dotSceneStyle 控制，实测无效——
+// 那是「频道 tab」的场景样式，与顶栏入口红点是两套东西。
+// 这个容器只装红点，整体隐藏即可；每次 layout 都重设，防抖音覆盖。
+%hook AWEHPTopTabItemBadgeContentView
+
+- (void)layoutSubviews {
+    %orig;
+    if (DYYYGetBool(@"DYYYHideTopBarBadge")) {
+        self.hidden = YES;
+    }
+}
+
+%end
+
 %hook AWEFeedTopBarContainer
 - (void)didMoveToSuperview {
     %orig;
@@ -138,30 +159,6 @@
         %orig(1.0);
     }
 }
-// 隐藏顶栏红点：dotSceneStyle 是顶栏红点的场景样式（NSUInteger 枚举）。
-// setter 强制 0 + getter 返回 0 双保险；万一某处直读 ivar 走不到 getter，
-// setter 那侧也已压成 0。枚举取值语义未经逆向确认（0 是否为「无红点」待真机验证），
-// 日志会打出原始值，若红点仍在说明 0 不对，需要按实际值调整。
-- (void)setDotSceneStyle:(NSUInteger)style {
-    if (!DYYYGetBool(@"DYYYHideTopBarBadge")) {
-        %orig;
-        return;
-    }
-    static NSUInteger lastLoggedStyle = (NSUInteger)-1;
-    if (style != lastLoggedStyle) {
-        lastLoggedStyle = style;
-        NSLog(@"[DYYY][topbar-badge] setDotSceneStyle 原始值=%lu → 强制 0", (unsigned long)style);
-    }
-    %orig(0);
-}
-
-- (NSUInteger)getCurrentDotSceneStyle {
-    if (DYYYGetBool(@"DYYYHideTopBarBadge")) {
-        return 0;
-    }
-    return %orig;
-}
-
 %end
 
 // 「显示进度时长」强制 alpha 的作用域限制：
@@ -303,13 +300,12 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
 
 %new
 - (CGFloat)dyyy_scheduleVerticalOffset {
-    CGFloat verticalOffset = -12.5;
+    // 与 DYYY.xm 的 dyyy_legacyScheduleVerticalOffset 保持同一语义（默认 0）。
+    // 注：本方法当前无调用者，随进度标签实现合并后保留作备用。
+    CGFloat verticalOffset = 0;
     NSString *offsetValueString = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTimelineVerticalPosition"];
     if (offsetValueString.length > 0) {
-        CGFloat configuredOffset = [offsetValueString floatValue];
-        if (configuredOffset != 0) {
-            verticalOffset = configuredOffset;
-        }
+        verticalOffset = [offsetValueString floatValue];
     }
     return verticalOffset;
 }

@@ -892,6 +892,17 @@ static void DYYYDiagEnsureDebugWindow(void) {
     };
     [self.view addSubview:panel];
     self.menuPanel = panel;
+
+    // 扳手必须始终在遮罩与面板之上。
+    //
+    // backdrop 是全屏 tap 层，viewDidLoad 里加的扳手比它早，会被压在下面：
+    // 点扳手位置实际命中 backdrop（只响应 tap），长按则完全被吞掉，
+    // handleWrenchLongPress 永远不执行 → hideDebugMenu 执行不到 →
+    // menuPanel 一直在场 → capturesOverlayTouches 恒为 YES → 整窗接管触摸，
+    // 抖音点不动，只能重启。这就是「界面被灰蒙版盖住、只剩浮窗、必须重启」的成因。
+    if (self.wrenchButton) {
+        [self.view bringSubviewToFront:self.wrenchButton];
+    }
 }
 
 // 应用扳手字符的不透明度：字形本身半透明，同时叠加一层描边保证浅色背景可见。

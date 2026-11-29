@@ -61,6 +61,27 @@
 }
 
 // 获取用户默认设置
++ (void)migrateLegacySettingsIfNeeded {
+    static NSString *const kMigratedFlag = @"DYYYLegacySettingsMigratedV2";
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults boolForKey:kMigratedFlag]) {
+        return;
+    }
+    [defaults setBool:YES forKey:kMigratedFlag];
+
+    // 「进度纵轴位置」旧默认 -12.5 是给「上方」档位用的绝对偏移。
+    // 新版上下档位各带 3pt 基准，该值只做微调，默认应为 0。
+    id offsetValue = [defaults objectForKey:@"DYYYTimelineVerticalPosition"];
+    if (offsetValue) {
+        double offset = [offsetValue doubleValue];
+        if (offset <= -12.0 && offset >= -13.0) {
+            [defaults setObject:@"0" forKey:@"DYYYTimelineVerticalPosition"];
+            NSLog(@"[DYYY][migrate] 进度纵轴位置 %.1f → 0（档位基准改为距进度条 3pt）", offset);
+        }
+    }
+    [defaults synchronize];
+}
+
 + (BOOL)getUserDefaults:(NSString *)key {
     return [[NSUserDefaults standardUserDefaults] boolForKey:key];
 }
