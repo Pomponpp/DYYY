@@ -324,10 +324,9 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
     [[parentView viewWithTag:10002] removeFromSuperview];
 }
 
-%new
-- (void)setLimitUpperActionArea:(BOOL)arg1 {
-    %orig;
-}
+// setLimitUpperActionArea: 原先在这里 %new 了一个空实现，只为了在里面调进度标签刷新。
+// 进度标签刷新已统一走 DYYY.xm → DYYYUtils.syncScheduleLabelsFromOwner:，
+// 这个空壳不再需要（%new 方法里用 %orig 本身也是无效的）。
 
 - (void)setHidden:(BOOL)hidden {
     %orig;
