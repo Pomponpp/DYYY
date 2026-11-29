@@ -616,10 +616,9 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
 }
 
 + (void)processAndApplyIPLocationToLabel:(UILabel *)label forModel:(AWEAwemeModel *)model withLabelColor:(NSString *)colorHexString {
-    NSString *originalText = label.text ?: @"";
     NSString *cityCode = model.cityCode;
 
-    // 整行接管后不再依赖原始文字，但保留 originalText 供日志与既有分支判断使用。
+    // 整行接管后不再依赖原始文字，这里也不再保留 label.text 副本。
     // 时间在这里算一次，异步回调闭包捕获同一个值，保证同一条作品时间显示稳定。
     NSString *displayTime = DYYYFormattedPublishTime(model);
 
@@ -635,7 +634,6 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
     objc_setAssociatedObject(label, kCurrentIPRequestCityCodeKey, cityCode, OBJC_ASSOCIATION_COPY_NONATOMIC);
 
     NSString *cityName = [CityManager.sharedInstance getCityNameWithCode:cityCode];
-    NSString *provinceName = [CityManager.sharedInstance getProvinceNameWithCode:cityCode];
 
     if (!cityName || cityName.length == 0) {
         NSString *cacheKey = cityCode;
@@ -738,19 +736,12 @@ static void DYYYApplyDisplayLocationToLabel(UILabel *label, NSString *displayTim
     }
 
     else {
-        // 整行接管：直辖市只写市名，其余写「省 市」。
-        // 不再与 originalText 做去重比较——那个比较是为「追加」模式服务的，
-        // 接管整行后原始文字会被完全替换，比较没有意义。
-        BOOL isDirectCity = [provinceName isEqualToString:cityName] ||
-                            [cityCode hasPrefix:@"11"] || [cityCode hasPrefix:@"12"] ||
-                            [cityCode hasPrefix:@"31"] || [cityCode hasPrefix:@"50"];
-
+        // cityCodeMap 里存的**已经是「省 市」组合**（330100 → 「浙江 杭州」，
+        // 120000 → 「天津」），所以直接用它，绝不能再拼一次 provinceName ——
+        // 那会拼成「浙江 浙江 杭州」。
+        // 旧实现是在原生文字后面追加，需要 provinceName 补上下文；
+        // 整行接管后只保留 cityName 即可。
         NSString *regionText = cityName;
-        if (!isDirectCity && provinceName.length > 0 && cityName.length > 0 &&
-            ![provinceName isEqualToString:cityName]) {
-            regionText = [NSString stringWithFormat:@"%@ %@", provinceName, cityName];
-        }
-
         DYYYApplyDisplayLocationToLabel(label, displayTime, regionText, colorHexString);
     }
 }
