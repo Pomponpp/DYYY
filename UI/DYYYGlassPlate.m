@@ -27,6 +27,16 @@ static UIImage *DYYYGlassImageFromBase64(const char *base64, CGFloat cap, CGSize
                                  resizingMode:UIImageResizingModeStretch];
 }
 
+@implementation DYYYGlassPlate {
+    UIVisualEffectView *_blur;
+    UIViewPropertyAnimator *_blurAnimator;
+    UIView *_fillView;
+    UIImageView *_shadowView;
+    UIImageView *_rimView;
+    BOOL _fromTop;
+    BOOL _blurNeedsRebuild;
+}
+
 // 用关联对象把玻璃层绑在宿主上，避免重复叠加。
 static const void *kDYYYGlassPlateKey = &kDYYYGlassPlateKey;
 
@@ -63,15 +73,6 @@ static const void *kDYYYGlassPlateKey = &kDYYYGlassPlateKey;
     [plate refreshAppearance];
 }
 
-@implementation DYYYGlassPlate {
-    UIVisualEffectView *_blur;
-    UIViewPropertyAnimator *_blurAnimator;
-    UIView *_fillView;
-    UIImageView *_shadowView;
-    UIImageView *_rimView;
-    BOOL _fromTop;
-    BOOL _blurNeedsRebuild;
-}
 
 - (instancetype)initWithFrame:(CGRect)frame fromTop:(BOOL)fromTop {
     if ((self = [super initWithFrame:frame])) {
