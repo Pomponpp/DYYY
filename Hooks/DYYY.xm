@@ -700,12 +700,14 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
     UIFont *labelFont = [UIFont systemFontOfSize:8];
     CGFloat verticalOffset = [self dyyy_legacyScheduleVerticalOffset];
 
-    // 基准：上方 = 底边距进度条顶边 3pt；下方 = 顶边距进度条底边 3pt。
-    // 进度条本体只有 4pt 高，1pt 视觉上等于贴着，3pt 能分开又不占地方。
+    // 位置基准：
+    //   上方 —— 与初版一致：标签顶部 = 进度条顶部 − 12.5，即标签底边压住进度条 2.5pt。
+    //          不能再往上抬：上方紧挨着文案区（y≈140~180），抬高 5pt 就会和文案重叠。
+    //   下方 —— 进度条底边 + 3pt，与进度条分开但不多占空间。
     // verticalOffset（进度纵轴位置）作为额外微调叠加，默认已迁移为 0。
     CGFloat labelGap = 3.0;
     CGFloat baseY = below ? (CGRectGetMaxY(sliderFrameInParent) + labelGap)
-                          : (CGRectGetMinY(sliderFrameInParent) - labelHeight - labelGap);
+                          : (CGRectGetMinY(sliderFrameInParent) - 12.5);
     CGFloat labelYPosition = baseY + verticalOffset;
 
     NSString *labelText = nil;
@@ -754,10 +756,10 @@ static void DYYYHandleCurrentSpeedAwemeChanged(id aweme) {
     NSString *colorScheme = [DYYYUtils colorSchemeForMode:[defaults objectForKey:@"DYYYProgressColorMode"]
                                                fixedValue:[defaults objectForKey:@"DYYYProgressLabelColor"]
                                             gradientValue:[defaults objectForKey:@"DYYYProgressGradientColors"]];
-    // 不传种子：随机类颜色按设计「每次刷新重新随机」，这才是随机的本意。
-    if (colorScheme.length > 0) {
-        [DYYYUtils applyColorSettingsToLabel:label colorHexString:colorScheme seed:nil];
-    }
+    // 必须无条件调用：这个 label 是我们自己 alloc 出来的，textColor 默认是黑。
+    // 颜色值为空时 applyColorSettingsToLabel 内部会走白色分支，
+    // 若在这里加 length > 0 守卫就会跳过应用，标签保持默认黑 —— 那正是「固定颜色显示成黑色」的成因。
+    [DYYYUtils applyColorSettingsToLabel:label colorHexString:colorScheme seed:nil];
 }
 
 @end
@@ -8260,10 +8262,8 @@ static void findTargetViewInView(UIView *view) {
                                             fixedValue:[danmuDefaults objectForKey:@"DYYYDanmuColor"]
                                          gradientValue:[danmuDefaults objectForKey:@"DYYYDanmuGradientColors"]];
         }
-        // 同样不传种子：每次渲染重新随机。
-        if (danmuColor.length > 0) {
-            [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor seed:nil];
-        }
+        // 无条件调用：同进度条时间，空值由内部走白色，加守卫会保留弹幕原色（黑）。
+        [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor seed:nil];
     } else {
         %orig(textColor);
     }
