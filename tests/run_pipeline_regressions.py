@@ -35,7 +35,16 @@ prefixes = [
     "- (AVMetadataItem *)createStillImageTimeMetadataItem", "+ (void)createVideoFromImage:",
 ]
 methods = [method(manager, prefix) for prefix in prefixes]
-properties = manager[manager.index("@property", manager.index("@interface DYYYManager")):manager.index("@end", manager.index("@interface DYYYManager"))]
+# 抓 class extension（@interface DYYYManager ()），不要抓分类。
+# DYYYManager.m 里现在还有 (SpecReport) / (CandidateRetry) 两个分类，
+# 旧写法用 index("@interface DYYYManager") 会命中第一个分类，抽出来是空的，
+# 导致方法里引用的 _transferCompletionBlocks 等合成 ivar 全部未声明。
+ext_marker = "@interface DYYYManager ()"
+ext_start = manager.index(ext_marker)
+ext_end = manager.index("@end", ext_start)
+ext_block = manager[ext_start:ext_end]
+# 只保留 @property 行：extension 本身不能直接塞进生成的 @interface 里（会嵌套非法）
+properties = "\n".join(line for line in ext_block.splitlines() if line.strip().startswith("@property"))
 utility_methods = [method(utils, prefix) for prefix in ["+ (NSURL *)uniqueTemporaryFileURLWithFileName:", "+ (CGRect)rectForImageAspectFit:"]]
 header = r'''
 #import <Foundation/Foundation.h>
