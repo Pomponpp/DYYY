@@ -130,8 +130,8 @@ jobs:
           xcrun clang -fobjc-arc -fblocks \
             -framework Foundation -framework CoreGraphics \
             -isysroot "$SDK" \
-            -I . \
-            DYYYFullscreenGeometry.m tests/FullscreenGeometryTests.m \
+            -I . -I Features/Fullscreen \
+            Features/Fullscreen/DYYYFullscreenGeometry.m tests/FullscreenGeometryTests.m \
             -o "$RUNNER_TEMP/dyyy-geometry-tests"
           "$RUNNER_TEMP/dyyy-geometry-tests"
 
@@ -140,7 +140,7 @@ jobs:
         run: |
           set -o pipefail
           cc -std=c11 -Wall -Wextra \
-            tests/DetailRowPolicyTests.c DYYYDetailRowPolicy.c -lm \
+            tests/DetailRowPolicyTests.c Features/Comment/DYYYDetailRowPolicy.c -lm \
             -o "$RUNNER_TEMP/dyyy-row-policy-tests"
           "$RUNNER_TEMP/dyyy-row-policy-tests"
 
