@@ -8236,12 +8236,21 @@ static void findTargetViewInView(UIView *view) {
 %hook AWEDanmakuContentLabel
 - (void)setTextColor:(UIColor *)textColor {
     if (DYYYGetBool(@"DYYYEnableDanmuColor")) {
-        NSString *danmuColor = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYDanmuColor"];
+        // 颜色：模式 + 固定值 + 渐变值 折算。旧的「旋转彩虹」开关保留并优先，
+        // 向后兼容；没开开关时走新的六种模式选择。
+        NSUserDefaults *danmuDefaults = [NSUserDefaults standardUserDefaults];
+        NSString *danmuColor = nil;
         if (DYYYGetBool(@"DYYYDanmuRainbowRotating")) {
             danmuColor = @"rainbow_rotating";
+        } else {
+            danmuColor = [DYYYUtils colorSchemeForMode:[danmuDefaults objectForKey:@"DYYYDanmuColorMode"]
+                                            fixedValue:[danmuDefaults objectForKey:@"DYYYDanmuColor"]
+                                         gradientValue:[danmuDefaults objectForKey:@"DYYYDanmuGradientColors"]];
         }
         // 同样不传种子：每次渲染重新随机。
-        [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor seed:nil];
+        if (danmuColor.length > 0) {
+            [DYYYUtils applyColorSettingsToLabel:self colorHexString:danmuColor seed:nil];
+        }
     } else {
         %orig(textColor);
     }

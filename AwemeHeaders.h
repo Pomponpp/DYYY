@@ -1005,6 +1005,13 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 
 /// 全屏适配的静态模糊层（顶部/底部各一块，挂在视频播放器 TTPlayerView 里）。
 /// 全屏模式下应当隐藏，否则底栏区域会呈现模糊而非透明。
+/// 底栏毛玻璃视图（全屏时应隐藏，否则底栏呈现模糊而非透明）。
+/// 诊断包 200539 显示它位于底栏子树内、hidden=0，
+/// 但 DYYYFullscreenCoordinator 的 backgroundOnly 判定（只认 skin /
+/// 类名含 Background / UIImageView）漏掉了它，所以一直没被清理。
+@interface AWENormalModeTabBarBlurView : UIView
+@end
+
 @interface AWEAllScreenAdaptionStaticBlurView : UIView
 @property(nonatomic, assign) NSInteger positionType;
 @end

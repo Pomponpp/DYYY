@@ -519,3 +519,19 @@ static char kDYYYCell843CountKey;
 
 %end
 
+// 底栏毛玻璃：全屏时隐藏。
+//
+// 诊断包 200539 证据：AWENormalModeTabBarBlurView {{0,0},{428,83}} hidden=0，
+// 就在底栏子树里，但 DYYYFullscreenCoordinator 的 backgroundOnly 判定不认它
+// （它既不是 skinContainerView，类名也不含 Background，也不是 UIImageView），
+// 于是 hidden 那一步被跳过，模糊一直留着 —— 表现为「偶发模糊」。
+%hook AWENormalModeTabBarBlurView
+
+- (void)layoutSubviews {
+    %orig;
+    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+        self.hidden = YES;
+    }
+}
+
+%end

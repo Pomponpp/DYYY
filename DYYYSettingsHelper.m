@@ -125,7 +125,7 @@
           // ===== 依赖关系配置 =====
           @"dependencies" : @{
               // 普通依赖：当源设置开启时，目标设置项可用
-              @"DYYYEnableDanmuColor" : @[ @"DYYYDanmuColor" ],
+              @"DYYYEnableDanmuColor" : @[ @"DYYYDanmuColorMode", @"DYYYDanmuColor", @"DYYYDanmuGradientColors" ],
               @"DYYYEnableArea" : @[ @"DYYYGeonamesUsername", @"DYYYRegionColorMode", @"DYYYLabelColor", @"DYYYRegionGradientColors", @"DYYYEnableRandomGradient" ],
               @"DYYYShowScheduleDisplay" : @[ @"DYYYScheduleStyle", @"DYYYScheduleContent", @"DYYYProgressColorMode", @"DYYYProgressLabelColor", @"DYYYProgressGradientColors", @"DYYYProgressSliderOpacity", @"DYYYProgressPlayedOnly", @"DYYYTimelineVerticalPosition" ],
               @"DYYYEnableNotificationTransparency" : @[ @"DYYYNotificationCornerRadius" ],

@@ -841,10 +841,26 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
             @"cellType" : @6,
             @"imageName" : @"ic_dansquare_outlined_20"},
           @{
+              @"identifier" : @"DYYYDanmuColorMode",
+              @"title" : @"弹幕颜色模式",
+              @"subTitle" : @"六选一。固定颜色与自定义渐变才需要填下面的值",
+              @"detail" : @"",
+              @"cellType" : @26,
+              @"imageName" : @"ic_dansquarenut_outlined_20"
+          },
+          @{
               @"identifier" : @"DYYYDanmuColor",
-              @"title" : @"自定弹幕颜色",
-              @"subTitle" : @"填入 random 使用随机颜色弹幕",
+              @"title" : @"弹幕颜色值",
+              @"subTitle" : @"仅「固定颜色」模式使用。支持 #RRGGBB 与 #AARRGGBB",
               @"detail" : @"十六进制",
+              @"cellType" : @20,
+              @"imageName" : @"ic_dansquarenut_outlined_20"
+          },
+          @{
+              @"identifier" : @"DYYYDanmuGradientColors",
+              @"title" : @"弹幕渐变值",
+              @"subTitle" : @"仅「自定义渐变」模式使用，2–8 个颜色用英文逗号分隔",
+              @"detail" : @"FF0000,00FF00,0000FF",
               @"cellType" : @20,
               @"imageName" : @"ic_dansquarenut_outlined_20"
           },
@@ -1063,7 +1079,8 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           }
 
           else if ([item.identifier isEqualToString:@"DYYYProgressColorMode"] ||
-                   [item.identifier isEqualToString:@"DYYYRegionColorMode"]) {
+                   [item.identifier isEqualToString:@"DYYYRegionColorMode"] ||
+                   [item.identifier isEqualToString:@"DYYYDanmuColorMode"]) {
               NSString *savedMode = [[NSUserDefaults standardUserDefaults] objectForKey:item.identifier];
               item.detail = savedMode ?: @"固定颜色";
               __weak AWESettingItemModel *weakItem = item;

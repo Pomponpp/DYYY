@@ -2141,7 +2141,10 @@ static os_unfair_lock _staticColorCreationLock = OS_UNFAIR_LOCK_INIT;
         if (finalColor) {
             [_gradientColorCache setObject:finalColor forKey:cacheKey];
         }
-        return finalColor;
+        // 解析失败（例如填了非法十六进制）不要返回 nil——
+        // 上层会把它写成 label.textColor = nil，视觉上变成系统默认黑，
+        // 表现为「固定颜色模式下默认是黑色」。退回白色，与空串的处理保持一致。
+        return finalColor ?: [UIColor whiteColor];
     } @finally {
         os_unfair_lock_unlock(&_staticColorCreationLock);
     }

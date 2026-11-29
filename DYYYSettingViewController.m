@@ -137,7 +137,9 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         @[
             [DYYYSettingItem itemWithTitle:@"视频背景颜色" key:@"DYYYVideoBGColor" type:DYYYSettingItemTypeTextField placeholder:@"十六进制"],
             [DYYYSettingItem itemWithTitle:@"启用弹幕改色" key:@"DYYYEnableDanmuColor" type:DYYYSettingItemTypeSwitch],
-            [DYYYSettingItem itemWithTitle:@"自定弹幕颜色" key:@"DYYYDanmuColor" type:DYYYSettingItemTypeTextField placeholder:@"十六进制"],
+            [DYYYSettingItem itemWithTitle:@"弹幕颜色模式" key:@"DYYYDanmuColorMode" type:DYYYSettingItemTypePicker],
+            [DYYYSettingItem itemWithTitle:@"弹幕颜色值" key:@"DYYYDanmuColor" type:DYYYSettingItemTypeTextField placeholder:@"仅固定颜色用，如 FF0000"],
+            [DYYYSettingItem itemWithTitle:@"弹幕渐变值" key:@"DYYYDanmuGradientColors" type:DYYYSettingItemTypeTextField placeholder:@"仅自定义渐变用，如 FF0000,00FF00"],
             [DYYYSettingItem itemWithTitle:@"设置默认倍速" key:@"DYYYDefaultSpeed" type:DYYYSettingItemTypePicker],
             [DYYYSettingItem itemWithTitle:@"设置长按倍速" key:@"DYYYLongPressSpeed" type:DYYYSettingItemTypePicker],
             [DYYYSettingItem itemWithTitle:@"上下控制倍速" key:@"DYYYEnableLongPressSpeedGesture" type:DYYYSettingItemTypeSwitch],
@@ -467,7 +469,7 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
     } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
         // 内容：剩余（倒计时）/ 完整（已播 / 总时长）
         return @[ @"完整", @"剩余" ];
-    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"]) {
+    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"] || [key isEqualToString:@"DYYYDanmuColorMode"]) {
         return [DYYYUtils colorModeOptions];
     } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
         // 整条进度条透明度，步进 10
@@ -494,7 +496,7 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         return value ?: @"左端 · 上方";
     } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
         return value ?: @"完整";
-    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"]) {
+    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"] || [key isEqualToString:@"DYYYDanmuColorMode"]) {
         return value ?: @"固定颜色";
     } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
         return [NSString stringWithFormat:@"%@%%", value ?: @"100"];
@@ -513,7 +515,7 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
         return @"左端 · 上方";
     } else if ([key isEqualToString:@"DYYYScheduleContent"]) {
         return @"完整";
-    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"]) {
+    } else if ([key isEqualToString:@"DYYYProgressColorMode"] || [key isEqualToString:@"DYYYRegionColorMode"] || [key isEqualToString:@"DYYYDanmuColorMode"]) {
         return @"固定颜色";
     } else if ([key isEqualToString:@"DYYYProgressSliderOpacity"]) {
         return @"100";
