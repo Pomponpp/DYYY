@@ -1941,6 +1941,42 @@ static void DYYYPrepareAvatarActionSublayer(CALayer *parentLayer, CALayer *subla
         regionCode = [self.model performSelector:@selector(region)];
     }
 
+    // 【属地探针 · 只读】
+    // 目的是确认抖音给的 cityCode 到底是几位：6 位只到区县（白云区 / 博罗县），
+    // 9 位才能到镇（凤岗镇）。这决定区划表要做几级、能不能满足镇级需求。
+    // 只打印字符串本身，不改任何行为；按 cityCode 去重，避免每帧刷屏。
+    {
+        static NSMutableSet<NSString *> *seenRegionCodes = nil;
+        static dispatch_once_t regionOnceToken;
+        dispatch_once(&regionOnceToken, ^{
+          seenRegionCodes = [NSMutableSet set];
+        });
+
+        NSString *probeKey = cityCode.length > 0 ? cityCode : (regionCode.length > 0 ? regionCode : @"(空)");
+        BOOL shouldLog = NO;
+        @synchronized (seenRegionCodes) {
+            if (seenRegionCodes.count < 40 && ![seenRegionCodes containsObject:probeKey]) {
+                [seenRegionCodes addObject:probeKey];
+                shouldLog = YES;
+            }
+        }
+
+        if (shouldLog) {
+            NSString *ipAttribution = nil;
+            if ([self.model respondsToSelector:@selector(ipAttribution)]) {
+                id value = [self.model performSelector:@selector(ipAttribution)];
+                if ([value isKindOfClass:NSString.class]) {
+                    ipAttribution = value;
+                }
+            }
+            NSLog(@"[DYYY][region-probe] cityCode=%@(%lu位) region=%@ ipAttribution=%@",
+                  cityCode.length > 0 ? cityCode : @"(空)",
+                  (unsigned long)cityCode.length,
+                  regionCode.length > 0 ? regionCode : @"(空)",
+                  ipAttribution.length > 0 ? ipAttribution : @"(空)");
+        }
+    }
+
     if (cityCode && ([cityCode isEqualToString:@"0"] || [cityCode integerValue] == 0)) {
         cityCode = nil;
     }
