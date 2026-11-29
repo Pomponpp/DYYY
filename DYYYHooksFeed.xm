@@ -165,12 +165,6 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
 
 %hook AWEFeedProgressSlider
 
-- (void)layoutSubviews {
-    %orig;
-    DYYYApplyFloatClearProgressStateToView(self);
-    [self dyyy_applyProgressSliderMasks];
-}
-
 // 整条透明度 + 只显示已播轨道，都用 layer.mask 实现。
 //
 // 为什么不用 alpha / backgroundColor / hidden：
@@ -218,6 +212,13 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
         rightTrack.layer.mask = nil;
     }
 }
+
+- (void)layoutSubviews {
+    %orig;
+    DYYYApplyFloatClearProgressStateToView(self);
+    [self dyyy_applyProgressSliderMasks];
+}
+
 
 - (void)setAlpha:(CGFloat)alpha {
     if (DYYYGetBool(@"DYYYShowScheduleDisplay") && DYYYIsInHomeFeedContext(self)) {
