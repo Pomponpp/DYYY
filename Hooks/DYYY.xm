@@ -6394,6 +6394,29 @@ static void DYYYPerformAvatarSave(UIViewController *avatarVC) {
 
 // 底栏高度
 
+
+// 图标大小 / 文字大小：改按钮内部 UIImageView 与 UILabel 的尺寸。
+// 值来自设置，未设置时分别取行为对照的默认 28 / 10。
+static void DYYYResizeTabBarButtonContent(UIView *button, CGFloat iconSize, CGFloat textSize) {
+    if (!button) return;
+    CGRect bounds = button.bounds;
+    for (UIView *sub in button.subviews) {
+        if ([sub isKindOfClass:[UIImageView class]]) {
+            // 只调 bounds，中心点保持在按钮内、略微上移给文字留位
+            if (fabs(sub.bounds.size.width - iconSize) > 0.5 || fabs(sub.bounds.size.height - iconSize) > 0.5) {
+                sub.bounds = CGRectMake(0, 0, iconSize, iconSize);
+            }
+            CGFloat y = CGRectGetMidY(bounds) - iconSize * 0.5 - textSize * 0.4;
+            sub.center = CGPointMake(CGRectGetMidX(bounds), MAX(iconSize * 0.5, y));
+        } else if ([sub isKindOfClass:[UILabel class]]) {
+            UILabel *label = (UILabel *)sub;
+            if (fabs(label.font.pointSize - textSize) > 0.5) {
+                label.font = [UIFont systemFontOfSize:textSize];
+            }
+        }
+    }
+}
+
 %hook AWENormalModeTabBar
 
 static Class generalButtonClass = nil;
@@ -6450,12 +6473,6 @@ static Class tabBarButtonClass = nil;
 - (void)layoutSubviews {
     %orig;
 
-    // 液态玻璃：挂在最底层，只在开关打开时创建。幂等，不会重复叠加。
-    [DYYYGlassPlate syncGlassOnView:self
-                             fromTop:NO
-                           toggleKey:@"DYYYBottomGlass"
-                             blurKey:@"DYYYBottomGlassBlur"];
-
     if (originalTabBarHeight == kInvalidHeight) {
         NSLog(@"[DYYY] layoutSubviews: Fallback! originalTabBarHeight initialization triggered.");
         [self initializeOriginalTabBarHeight];
@@ -6511,13 +6528,64 @@ static Class tabBarButtonClass = nil;
         offsetX = 0;
         totalWidth = self.bounds.size.width;
     }
-    CGFloat buttonWidth = (visibleButtons.count > 0) ? (totalWidth / visibleButtons.count) : 0;
+    // —— 发布与朋友互换：在排布前交换两个按钮的次序 ——
+    if (DYYYGetBool(@"DYYYSwapPublishWithFriends") && visibleButtons.count > 1) {
+        NSInteger publishIdx = NSNotFound;
+        NSInteger friendsIdx = NSNotFound;
+        for (NSInteger i = 0; i < (NSInteger)visibleButtons.count; i++) {
+            UIView *button = visibleButtons[i];
+            if (![button isKindOfClass:generalButtonClass]) continue;
+            NSString *label = button.accessibilityLabel ?: @"";
+            if (publishIdx == NSNotFound && [label containsString:@"发布"]) publishIdx = i;
+            if (friendsIdx == NSNotFound && [label containsString:@"朋友"]) friendsIdx = i;
+        }
+        if (publishIdx != NSNotFound && friendsIdx != NSNotFound && publishIdx != friendsIdx) {
+            [visibleButtons exchangeObjectAtIndex:publishIdx withObjectAtIndex:friendsIdx];
+            NSLog(@"[DYYY][glass] 发布与朋友互换 idx %ld <-> %ld", (long)publishIdx, (long)friendsIdx);
+        }
+    }
 
-    // 均匀布局按钮
+    // —— 按钮布局：与玻璃层共用同一套几何，保证胶囊和按钮永远对齐 ——
+    BOOL glassMinimized = DYYYGlassTabBarMinimized && DYYYGetBool(@"DYYYMinimizeTabBarOnScroll");
+    DYYYGlassTabBarButtonCount = visibleButtons.count;
+
+    // 图标/文字尺寸：未设置时取行为对照的默认值 28 / 10
+    id iconSizeValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTabBarIconSize"];
+    CGFloat iconSize = iconSizeValue ? [[iconSizeValue description] doubleValue] : 28.0;
+    iconSize = MIN(32.0, MAX(16.0, iconSize));
+    id textSizeValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTabBarTextSize"];
+    CGFloat textSize = textSizeValue ? [[textSizeValue description] doubleValue] : 10.0;
+    textSize = MIN(14.0, MAX(8.0, textSize));
+
     for (NSInteger i = 0; i < visibleButtons.count; i++) {
         UIView *button = visibleButtons[i];
-        button.frame = CGRectMake(offsetX + i * buttonWidth, button.frame.origin.y, buttonWidth, button.frame.size.height);
+        BOOL active = NO;
+        if ([button isKindOfClass:generalButtonClass]) {
+            // status == 2 表示选中，与「禁用首页刷新」用的是同一个字段
+            active = (((AWENormalModeTabBarGeneralButton *)button).status == 2);
+        }
+        if (glassMinimized) {
+            button.alpha = active ? 1.0 : 0.0;
+            button.userInteractionEnabled = NO;
+        } else {
+            button.alpha = 1.0;
+            button.userInteractionEnabled = YES;
+        }
+        CGRect target = DYYYGlassButtonFrame(self.bounds, self.safeAreaInsets,
+                                             visibleButtons.count, (NSUInteger)i, glassMinimized);
+        if (!CGRectEqualToRect(button.frame, target)) button.frame = target;
+
+        // —— 图标大小 / 文字大小 ——
+        DYYYResizeTabBarButtonContent(button, iconSize, textSize);
     }
+
+    // 液态玻璃：按钮算完再挂，才能拿到正确的数量算胶囊宽度。
+    [DYYYGlassPlate syncGlassOnView:self
+                             fromTop:NO
+                           toggleKey:@"DYYYBottomGlass"
+                             blurKey:@"DYYYBottomGlassBlur"
+                             fillKey:@"DYYYBottomGlassFill"
+                        drivesTabBar:YES];
 
     // 禁用首页刷新功能
     if (DYYYGetBool(@"DYYYDisableHomeRefresh")) {
@@ -10202,6 +10270,9 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
 
 %end
 
+// 在 DYYYHooksFeed.xm 里定义：评论输入栏（Swift 类）的运行时挂载
+extern void DYYYInstallCommentInputGlassHook(void);
+
 %ctor {
     // 诊断浮层：启动早期一次性安装（hidden 待命），不抢焦点、不参与转场
     DYYYDiagnosticsOverlayInstall();
@@ -10213,6 +10284,8 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
     // 立即检查会产生"类未找到"误报。延后到启动完成后执行，保证结果可信。
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
+                     // 评论输入栏是 Swift 类，必须在抖音注册完类之后再挂。
+                     DYYYInstallCommentInputGlassHook();
                      [DYYYClassRegistry runStartupAudit];
                      // hook 健康度：期望值 = 编译期 hook 块内方法总数（见脚本统计）。
                      // 实际生效数靠运行时扫 _logos_method$ 前缀得到。

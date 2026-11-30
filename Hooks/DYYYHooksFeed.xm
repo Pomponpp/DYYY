@@ -153,7 +153,9 @@
     [DYYYGlassPlate syncGlassOnView:self
                              fromTop:YES
                            toggleKey:@"DYYYTopGlass"
-                             blurKey:@"DYYYTopGlassBlur"];
+                             blurKey:@"DYYYTopGlassBlur"
+                             fillKey:@"DYYYTopGlassFill"
+                        drivesTabBar:NO];
 }
 - (void)setAlpha:(CGFloat)alpha {
     NSString *transparentValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTopBarTransparent"];
@@ -599,3 +601,60 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
     %orig;
 }
 %end
+
+// ============================================================
+// 液态玻璃：评论输入栏 与 个人页顶栏
+// ============================================================
+// 挂点来自诊断包 101150（评论页）和 101214 / 101305（两个主页）：
+//   评论输入栏   CommentInputContainerView  {0,844},{428,82}
+//   个人页顶栏   AWEProfileNavigationPlatformV2ContainerView {0,0},{428,44}
+//
+// 「别人主页」和「我的主页」用的是同一个类，所以只挂一处、只给一个开关，
+// 不做两个开关管同一个视图（那样会出现开着 A 却关掉 B 的拧巴状态）。
+//
+// Dual 那个容器也在页面上（{0,47},{428,44}），但它是双栏布局的副容器，
+// 主容器已经覆盖了整个导航区，挂两个会导致玻璃叠两层，所以只挂主容器。
+
+// 评论输入栏是 Swift 类，真实运行名带 mangled 前缀：
+//   _TtC28AWECommentInputViewSwiftImpl25CommentInputContainerView
+// %hook 只能写编译期类名，这里是运行时查类再挂方法。
+void DYYYInstallCommentInputGlassHook(void) {
+    Class commentInputClass = objc_getClass("_TtC28AWECommentInputViewSwiftImpl25CommentInputContainerView");
+    if (!commentInputClass) {
+        NSLog(@"[DYYY][glass] 评论输入栏类未找到，跳过挂载");
+        return;
+    }
+    SEL layoutSel = @selector(layoutSubviews);
+    Method original = class_getInstanceMethod(commentInputClass, layoutSel);
+    if (!original) {
+        NSLog(@"[DYYY][glass] 评论输入栏没有 layoutSubviews，跳过挂载");
+        return;
+    }
+    IMP originalIMP = method_getImplementation(original);
+    void (^block)(id) = ^(id self) {
+        ((void (*)(id, SEL))originalIMP)(self, layoutSel);
+        UIView *view = (UIView *)self;
+        [DYYYGlassPlate syncGlassOnView:view
+                                 fromTop:NO
+                               toggleKey:@"DYYYCommentInputGlass"
+                                 blurKey:@"DYYYCommentInputGlassBlur"
+                                 fillKey:@"DYYYCommentInputGlassFill"
+                            drivesTabBar:NO];
+    };
+    IMP newIMP = imp_implementationWithBlock(block);
+    method_setImplementation(original, newIMP);
+    NSLog(@"[DYYY][glass] 评论输入栏玻璃已挂载");
+}
+
+%hook AWEProfileNavigationPlatformV2ContainerView
+- (void)layoutSubviews {
+    %orig;
+    [DYYYGlassPlate syncGlassOnView:self
+                             fromTop:YES
+                           toggleKey:@"DYYYProfileTopGlass"
+                             blurKey:@"DYYYProfileTopGlassBlur"
+                             fillKey:@"DYYYProfileTopGlassFill"
+                        drivesTabBar:NO];
+}
+%end
+

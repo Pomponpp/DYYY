@@ -126,8 +126,10 @@
           @"dependencies" : @{
               // 普通依赖：当源设置开启时，目标设置项可用
               @"DYYYEnableDanmuColor" : @[ @"DYYYDanmuColorMode", @"DYYYDanmuColor", @"DYYYDanmuGradientColors" ],
-              @"DYYYBottomGlass" : @[ @"DYYYBottomGlassBlur" ],
-              @"DYYYTopGlass" : @[ @"DYYYTopGlassBlur" ],
+              @"DYYYBottomGlass" : @[ @"DYYYBottomGlassBlur", @"DYYYBottomGlassFill", @"DYYYMinimizeTabBarOnScroll", @"DYYYTabBarIconSize", @"DYYYTabBarTextSize", @"DYYYSwapPublishWithFriends" ],
+              @"DYYYTopGlass" : @[ @"DYYYTopGlassBlur", @"DYYYTopGlassFill" ],
+              @"DYYYCommentInputGlass" : @[ @"DYYYCommentInputGlassBlur", @"DYYYCommentInputGlassFill" ],
+              @"DYYYProfileTopGlass" : @[ @"DYYYProfileTopGlassBlur", @"DYYYProfileTopGlassFill" ],
               @"DYYYEnableArea" : @[ @"DYYYGeonamesUsername", @"DYYYRegionColorMode", @"DYYYLabelColor", @"DYYYRegionGradientColors", @"DYYYEnableRandomGradient" ],
               @"DYYYShowScheduleDisplay" : @[ @"DYYYScheduleStyle", @"DYYYScheduleContent", @"DYYYProgressColorMode", @"DYYYProgressLabelColor", @"DYYYProgressGradientColors", @"DYYYProgressSliderOpacity", @"DYYYProgressPlayedOnly", @"DYYYTimelineVerticalPosition" ],
               @"DYYYEnableNotificationTransparency" : @[ @"DYYYNotificationCornerRadius" ],

@@ -139,6 +139,7 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
             [DYYYSettingItem itemWithTitle:@"启用弹幕改色" key:@"DYYYEnableDanmuColor" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"底栏液态玻璃" key:@"DYYYBottomGlass" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"底栏玻璃模糊度" key:@"DYYYBottomGlassBlur" type:DYYYSettingItemTypeTextField placeholder:@"0–100，默认 85"],
+            [DYYYSettingItem itemWithTitle:@"滚动时收起底栏" key:@"DYYYMinimizeTabBarOnScroll" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"顶栏液态玻璃" key:@"DYYYTopGlass" type:DYYYSettingItemTypeSwitch],
             [DYYYSettingItem itemWithTitle:@"顶栏玻璃模糊度" key:@"DYYYTopGlassBlur" type:DYYYSettingItemTypeTextField placeholder:@"0–100，默认 85"],
             [DYYYSettingItem itemWithTitle:@"弹幕颜色模式" key:@"DYYYDanmuColorMode" type:DYYYSettingItemTypePicker],
