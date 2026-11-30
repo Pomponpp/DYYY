@@ -8704,6 +8704,223 @@ static void findTargetViewInView(UIView *view) {
 
 %end
 
+// ============================================================
+// 自动播放诊断探针（临时，定位完成后整组删除）
+// ------------------------------------------------------------
+// 反汇编 41.3 AwemeCore 得到的事实：
+//   isAutoPlayOpen            编译结果是 b #0x1FE3145C → ldrb w0,[x0,#8]
+//   getFeedIphoneAutoPlayState 同上，都是一条读缓存的 getter，不是判定。
+//   真正判定在 autoPlayEnable：读 settingDic 里的 "main_switch"，
+//   字典没有这个 key 就直接 return NO（0x20CD04F0 mov w0,#0）。
+//   按场景的 autoPlayEnableWithReferString: 读 config["enable"]，
+//   再用 "disable_scene" 数组做场景黑名单。
+//
+// 本组只读不改：全部 %orig 放行、返回值原样返回，不改变抖音行为。
+// 目的只是把 settingDic 的真实内容与各闸门返回值抓进诊断包。
+// ============================================================
+
+static NSMutableDictionary<NSString *, NSString *> *gDYYYAutoPlayProbeSeen = nil;
+static NSMutableDictionary<NSString *, NSNumber *> *gDYYYAutoPlayProbeStamps = nil;
+
+// 单行长度上限：整个配置字典可能很长，避免把一行撑爆
+static NSString *DYYYAutoPlayProbeTrim(NSString *text) {
+    static const NSUInteger kMaxLength = 1500;
+    if (text.length <= kMaxLength) {
+        return text;
+    }
+    return [[text substringToIndex:kMaxLength] stringByAppendingString:@"…(截断)"];
+}
+
+// payload 用 block 惰性求值：settingDic 这类可能每帧被调，
+// 先做时间节流与去重，命中就不必序列化整个字典，避免探针本身造成卡顿。
+static void DYYYAutoPlayProbeLazy(NSString *tag, NSTimeInterval minInterval, NSString * (^payload)(void)) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+      gDYYYAutoPlayProbeSeen = [NSMutableDictionary dictionary];
+      gDYYYAutoPlayProbeStamps = [NSMutableDictionary dictionary];
+    });
+
+    if (tag.length == 0 || !payload) {
+        return;
+    }
+
+    NSTimeInterval now = CACurrentMediaTime();
+    NSNumber *stamp = nil;
+    @synchronized(gDYYYAutoPlayProbeStamps) {
+      stamp = gDYYYAutoPlayProbeStamps[tag];
+    }
+    if (stamp && (now - stamp.doubleValue) < minInterval) {
+        return;
+    }
+
+    NSString *body = payload();
+    if (body.length == 0) {
+        body = @"(nil)";
+    }
+
+    @synchronized(gDYYYAutoPlayProbeSeen) {
+      // 时间够了但内容没变，同样不必重复记
+      if ([gDYYYAutoPlayProbeSeen[tag] isEqualToString:body]) {
+          if (gDYYYAutoPlayProbeStamps) {
+              gDYYYAutoPlayProbeStamps[tag] = @(now);
+          }
+          return;
+      }
+      // 场景 key 会随 referString 变多，设个上限防止无限增长
+      if (gDYYYAutoPlayProbeSeen.count > 200) {
+          [gDYYYAutoPlayProbeSeen removeAllObjects];
+          [gDYYYAutoPlayProbeStamps removeAllObjects];
+      }
+      gDYYYAutoPlayProbeSeen[tag] = body;
+      if (gDYYYAutoPlayProbeStamps) {
+          gDYYYAutoPlayProbeStamps[tag] = @(now);
+      }
+    }
+
+    [DYYYDiagnostics appendRuntimeLogLine:
+                      [NSString stringWithFormat:@"[DYYY][autoplay] %@ -> %@",
+                                                 tag,
+                                                 DYYYAutoPlayProbeTrim(body)]];
+}
+
+// 轻量包装：内容已经算好、不需要惰性求值的场景用这个
+static void DYYYAutoPlayProbe(NSString *tag, NSString *payload) {
+    DYYYAutoPlayProbeLazy(tag, 0.0, ^NSString * {
+      return payload;
+    });
+}
+
+%group DYYYAutoPlayProbeGroup
+
+%hook AWEFeedIPhoneAutoPlayManager
+
+// 配置字典本体：main_switch / inherent_need / enable / disable_scene 都在这里。
+// 这个 getter 可能被高频调用，所以用惰性求值 + 2 秒节流，
+// 内容没变就不序列化字典，避免探针自己把主线程拖慢。
+- (NSDictionary *)settingDic {
+    NSDictionary *dic = %orig;
+    DYYYAutoPlayProbeLazy(@"settingDic", 2.0, ^NSString * {
+      if (!dic) {
+          return @"(nil)";
+      }
+      if (dic.count == 0) {
+          return @"(空字典)";
+      }
+      return dic.description;
+    });
+    return dic;
+}
+
+// 总闸：没有 main_switch 就直接 NO
+- (BOOL)autoPlayEnable {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe(@"autoPlayEnable",
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+// 按场景闸：config[enable] + disable_scene 黑名单
+- (BOOL)autoPlayEnableWithReferString:(NSString *)referString {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe([NSString stringWithFormat:@"autoPlayEnableWithReferString[%@]",
+                                                 referString ?: @"?"],
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+// 读的是 settingDic 里的 inherent_need
+- (BOOL)inherentStateIfNeed {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe(@"inherentStateIfNeed",
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+%end
+
+// 模块服务侧的两个入口：KMP 服务可用时走 KMP，不可用才回落 manager
+%hook AWEFeedModuleService
+
+- (BOOL)isFeedIPhoneAutoPlayEnabled {
+    BOOL result = %orig;
+    id kmpService = nil;
+    SEL serviceSel = @selector(availableFeedKMPAutoPlayService);
+    if ([self respondsToSelector:serviceSel]) {
+        kmpService = ((id (*)(id, SEL))objc_msgSend)(self, serviceSel);
+    }
+    DYYYAutoPlayProbe(@"isFeedIPhoneAutoPlayEnabled",
+                      [NSString stringWithFormat:@"ret=%d kmp服务=%@",
+                                                 result ? 1 : 0,
+                                                 kmpService ? NSStringFromClass([kmpService class])
+                                                            : @"(未提供)"]);
+    return result;
+}
+
+- (BOOL)shouldEnableFeedIPhoneAutoPlayWithReferString:(NSString *)referString {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe([NSString stringWithFormat:@"shouldEnableFeedIPhoneAutoPlay[%@]",
+                                                 referString ?: @"?"],
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+// KMP 链路是否接管：为 YES 时上面的 manager 一套会被整条旁路
+- (BOOL)shouldEnableKMPAutoPlay {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe(@"shouldEnableKMPAutoPlay",
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+%end
+
+// 连播真正的执行入口：视频播完通知进来，这里才决定"要不要下一条"。
+// 这条一旦在日志里出现，说明链路是通的、问题在闸门；
+// 一次都不出现，说明根本没人调，链路在更上游就被掐了。
+%hook AWEFeedKMPAutoPlayComponent
+
+- (void)handleCompletionNotification:(id)notification {
+    DYYYAutoPlayProbe(@"KMP.handleCompletionNotification", @"已触发");
+    %orig;
+}
+
+- (void)handleInnerVideoCompletionNotification:(id)notification {
+    DYYYAutoPlayProbe(@"KMP.handleInnerVideoCompletion", @"已触发");
+    %orig;
+}
+
+%end
+
+// 配置的真正来源（反汇编 0x20DF2478 得出）：
+//   settingDic 先读自己的 ivar（偏移 0x18），为 nil 时才回落到
+//   +[AWEFeedABTestServiceObjc feedAutoPlayConfig]，
+//   而后者读的热更新 key 是 "feed_auto_play_config"（0x20DF2518）。
+// 也就是说：自动播放的配置走 ABTest 服务，但不经过 AWEABTestManager
+// —— DYYY 的「禁止下发配置」钩的是 AWEABTestManager，拦不到它。
+%hook AWEFeedABTestServiceObjc
+
++ (NSDictionary *)feedAutoPlayConfig {
+    NSDictionary *dic = %orig;
+    DYYYAutoPlayProbeLazy(@"ABTest.feedAutoPlayConfig", 1.0, ^NSString * {
+      if (!dic) {
+          return @"(nil)";
+      }
+      return dic.count ? dic.description : @"(空字典)";
+    });
+    return dic;
+}
+
++ (BOOL)feedAutoPlayKmp {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe(@"ABTest.feedAutoPlayKmp",
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+%end
+
+%end
+
 %group DYYYIMMenuLegacyGroup
 %hook AWEIMCustomMenuComponent
 - (void)msg_showMenuForBubbleFrameInScreen:(CGRect)bubbleFrame tapLocationInScreen:(CGPoint)tapLocation menuItemList:(NSArray *)menuItems moreEmoticon:(BOOL)moreEmoticon onCell:(id)cell extra:(id)extra {
@@ -10213,7 +10430,12 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
                      // 41.3 行高钩点迁移后的净变化：VC 侧移除 3 个死钩点
                      // （fixedCellHeight / cellHeightAtIndex: / heightForRowAtIndexPath:），
                      // 滚动容器侧新增 2 个（fixedCellHeight / cellHeightAtIndex:），净 −1。
-                     [DYYYClassRegistry setExpectedHookCount:738];
+                     // 自动播放诊断探针新增 11 个钩点，其中 9 个落在审计表内的类上
+                     // （AWEFeedIPhoneAutoPlayManager 4 个 + AWEFeedModuleService 3 个
+                     //  + AWEFeedABTestServiceObjc 2 个）。
+                     // AWEFeedKMPAutoPlayComponent 的 2 个不在审计表里、不计入。
+                     // 738 + 9 = 747。探针组删除后要同步改回 738。
+                     [DYYYClassRegistry setExpectedHookCount:747];
                      NSString *health = [DYYYClassRegistry hookHealthText];
                      NSLog(@"[DYYY][compat] %@", health);
                      // 状态自证日志：导出的日志首段即可确认实验档是否生效，
@@ -10300,6 +10522,9 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
         if (isAutoPlayEnabled) {
             %init(AutoPlay);
         }
+        // 自动播放诊断探针：只读不改，与上面的开关无关。
+        // 开关即使被关掉也照样挂，才能在"为什么没生效"时拿到配置原文。
+        %init(DYYYAutoPlayProbeGroup);
         if (DYYYGetBool(@"DYYYForceDownloadEmotion") ||
             DYYYGetBool(@"DYYYForceDownloadCommentAudio") ||
             DYYYGetBool(@"DYYYForceDownloadCommentImage")) {
