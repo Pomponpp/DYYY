@@ -9,3 +9,6 @@ DYYYBuildStamp.h
 
 # Windows 控制台设备名，git push 的凭证提示曾被重定向到此，产生无法删除的伪文件
 CON
+
+# 一次性对照报告：本地保留用于后续对比，不入库
+compare.html
