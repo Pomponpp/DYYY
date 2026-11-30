@@ -9041,6 +9041,21 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
         }
     }
 }
+
+// 临时诊断：记录大面积渐变什么时候被重新显示（只打日志，不拦）。
+- (void)setHidden:(BOOL)hidden {
+    CGRect gradientBounds = self.bounds;
+    if (CGRectGetWidth(gradientBounds) > 300.0 && CGRectGetHeight(gradientBounds) > 60.0) {
+        static NSInteger sGradCount = 0;
+        if (sGradCount < 40) {
+            sGradCount++;
+            NSLog(@"[DYYY][blur-trace] Gradient setHidden(%d) size=%@ fullScreen=%@",
+                  hidden ? 1 : 0, NSStringFromCGRect(gradientBounds),
+                  DYYYGetBool(@"DYYYEnableFullScreen") ? @"ON" : @"OFF");
+        }
+    }
+    %orig(hidden);
+}
 %end
 
 %hook AWELoadingAndVolumeView

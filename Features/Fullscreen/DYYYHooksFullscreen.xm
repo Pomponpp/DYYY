@@ -519,6 +519,19 @@ static char kDYYYCell843CountKey;
     }
 }
 
+// 临时诊断：记录谁在改 hidden，只打日志不改行为。
+// 现象是顶栏/底栏毛玻璃偶发，怀疑抖音在布局之后又把 hidden 设回 NO。
+- (void)setHidden:(BOOL)hidden {
+    static NSInteger sCount = 0;
+    if (sCount < 40) {
+        sCount++;
+        NSLog(@"[DYYY][blur-trace] AdaptionBlur setHidden(%d) size=%@ hideBottom=%@",
+              hidden ? 1 : 0, NSStringFromCGRect(self.bounds),
+              DYYYGetBool(@"DYYYHideBottomBg") ? @"ON" : @"OFF");
+    }
+    %orig(hidden);
+}
+
 %end
 
 // 底栏毛玻璃：全屏时隐藏。
@@ -538,4 +551,27 @@ static char kDYYYCell843CountKey;
     }
 }
 
+// 临时诊断：同上，记录 hidden / alpha 的每一次改动。
+- (void)setHidden:(BOOL)hidden {
+    static NSInteger sCount = 0;
+    if (sCount < 40) {
+        sCount++;
+        NSLog(@"[DYYY][blur-trace] TabBarBlur setHidden(%d) size=%@ hideBottom=%@",
+              hidden ? 1 : 0, NSStringFromCGRect(self.bounds),
+              DYYYGetBool(@"DYYYHideBottomBg") ? @"ON" : @"OFF");
+    }
+    %orig(hidden);
+}
+
+- (void)setAlpha:(CGFloat)alpha {
+    static NSInteger sCount = 0;
+    if (sCount < 20 && alpha < 0.99) {
+        sCount++;
+        NSLog(@"[DYYY][blur-trace] TabBarBlur setAlpha(%.2f) size=%@",
+              alpha, NSStringFromCGRect(self.bounds));
+    }
+    %orig(alpha);
+}
+
 %end
+
