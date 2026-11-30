@@ -9019,15 +9019,27 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
 
 %hook AWEGradientView
 - (void)layoutSubviews {
+    %orig;
+
+    // ① 全屏：去掉屏幕上缘 / 下缘那两片大面积黑色渐变
+    //    诊断包实测量到的是 428×111（顶部）和 428×280（底部），
+    //    都远大于按钮上的 44×44 小渐变，用尺寸就能精确区分。
+    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+        CGRect bounds = self.bounds;
+        if (CGRectGetWidth(bounds) > 300.0 && CGRectGetHeight(bounds) > 60.0) {
+            self.hidden = YES;
+            return;
+        }
+    }
+
+    // ② 原有「隐藏遮罩效果」：只管播放/暂停按钮上的小渐变，语义不变
     if (DYYYGetBool(@"DYYYHideGradient")) {
         UIView *parent = self.superview;
-        if ([parent.accessibilityLabel isEqualToString:@"暂停，按钮"] || [parent.accessibilityLabel isEqualToString:@"播放，按钮"] || [parent.accessibilityLabel isEqualToString:@"“切换视角，按钮"] ||
-            [parent isKindOfClass:%c(AWEStoryProgressContainerView)]) {
+        if ([parent.accessibilityLabel isEqualToString:@"暂停，按钮"] || [parent.accessibilityLabel isEqualToString:@"播放，按钮"] ||
+            [parent.accessibilityLabel isEqualToString:@"“切换视角，按钮"] || [parent isKindOfClass:%c(AWEStoryProgressContainerView)]) {
             self.hidden = YES;
         }
-        return;
     }
-    %orig;
 }
 %end
 

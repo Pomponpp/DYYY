@@ -512,7 +512,9 @@ static char kDYYYCell843CountKey;
 
 - (void)layoutSubviews {
     %orig;
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+    // 这层同样挂在视频/底栏交界处，属于底栏背景的一部分，
+    // 一并归「隐藏底栏背景」。
+    if (DYYYGetBool(@"DYYYHideBottomBg")) {
         self.hidden = YES;
     }
 }
@@ -529,7 +531,9 @@ static char kDYYYCell843CountKey;
 
 - (void)layoutSubviews {
     %orig;
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+    // 这是底栏自己的毛玻璃，按「底栏管底栏」归「隐藏底栏背景」，
+    // 不再跟着全屏开关走。
+    if (DYYYGetBool(@"DYYYHideBottomBg")) {
         self.hidden = YES;
     }
 }

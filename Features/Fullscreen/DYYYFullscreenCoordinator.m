@@ -424,9 +424,10 @@ static const CGFloat kDYYYDetailHeightTol = 0.5;
     // 输入栏底色统一：全屏开就不分页面（视频在某一页铺满，底栏底色
     // 就在那一页让开），避免各页面深浅不一致。旧实现限定"仅详情页"，
     // 导致推荐页/喜欢页/收藏页的输入栏深浅不一。
-    // 两开关独立、一家人：全屏开 → 全屏的透明自动覆盖输入栏；
-    // 「隐藏底栏背景」开 → 独立生效，不依赖全屏。任一开即透明。
-    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg") || DYYYGetBool(@"DYYYEnableFullScreen");
+    // 两个开关各管各的：全屏只管页面几何，底栏透明只认「隐藏底栏背景」。
+    // 曾经写成「全屏开也透明」，导致关掉底栏开关后输入栏仍然透，
+    // 用户调不到自己想要的组合。
+    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg");
     [self layoutBottomBar:view controller:controller enabled:enabled];
 }
 + (CGFloat)bottomOccupiedHeightForView:(UIView *)view {
@@ -596,7 +597,8 @@ static const CGFloat kDYYYDetailHeightTol = 0.5;
             }
         }
     }
-    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg") || (DYYYGetBool(@"DYYYEnableFullScreen") && playback);
+    // 同上：底栏透明只由「隐藏底栏背景」决定，playback 只是调用方上下文，不参与判定。
+    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg");
     [self layoutBottomBar:bar controller:nil enabled:enabled];
 }
 
