@@ -34,7 +34,6 @@
 #import "DYYYToast.h"
 #import "DYYYUtils.h"
 #import "DYYYSettingsHelper.h"
-#import "DYYYGlassPlate.h"
 #import "DYYYFullscreenCoordinator.h"
 #import "DYYYCommentBlurCoordinator.h"
 #import "DYYYFloatingButtonCoordinator.h"
@@ -6394,29 +6393,6 @@ static void DYYYPerformAvatarSave(UIViewController *avatarVC) {
 
 // 底栏高度
 
-
-// 图标大小 / 文字大小：改按钮内部 UIImageView 与 UILabel 的尺寸。
-// 值来自设置，未设置时分别取行为对照的默认 28 / 10。
-static void DYYYResizeTabBarButtonContent(UIView *button, CGFloat iconSize, CGFloat textSize) {
-    if (!button) return;
-    CGRect bounds = button.bounds;
-    for (UIView *sub in button.subviews) {
-        if ([sub isKindOfClass:[UIImageView class]]) {
-            // 只调 bounds，中心点保持在按钮内、略微上移给文字留位
-            if (fabs(sub.bounds.size.width - iconSize) > 0.5 || fabs(sub.bounds.size.height - iconSize) > 0.5) {
-                sub.bounds = CGRectMake(0, 0, iconSize, iconSize);
-            }
-            CGFloat y = CGRectGetMidY(bounds) - iconSize * 0.5 - textSize * 0.4;
-            sub.center = CGPointMake(CGRectGetMidX(bounds), MAX(iconSize * 0.5, y));
-        } else if ([sub isKindOfClass:[UILabel class]]) {
-            UILabel *label = (UILabel *)sub;
-            if (fabs(label.font.pointSize - textSize) > 0.5) {
-                label.font = [UIFont systemFontOfSize:textSize];
-            }
-        }
-    }
-}
-
 %hook AWENormalModeTabBar
 
 static Class generalButtonClass = nil;
@@ -6528,64 +6504,13 @@ static Class tabBarButtonClass = nil;
         offsetX = 0;
         totalWidth = self.bounds.size.width;
     }
-    // —— 发布与朋友互换：在排布前交换两个按钮的次序 ——
-    if (DYYYGetBool(@"DYYYSwapPublishWithFriends") && visibleButtons.count > 1) {
-        NSInteger publishIdx = NSNotFound;
-        NSInteger friendsIdx = NSNotFound;
-        for (NSInteger i = 0; i < (NSInteger)visibleButtons.count; i++) {
-            UIView *button = visibleButtons[i];
-            if (![button isKindOfClass:generalButtonClass]) continue;
-            NSString *label = button.accessibilityLabel ?: @"";
-            if (publishIdx == NSNotFound && [label containsString:@"发布"]) publishIdx = i;
-            if (friendsIdx == NSNotFound && [label containsString:@"朋友"]) friendsIdx = i;
-        }
-        if (publishIdx != NSNotFound && friendsIdx != NSNotFound && publishIdx != friendsIdx) {
-            [visibleButtons exchangeObjectAtIndex:publishIdx withObjectAtIndex:friendsIdx];
-            NSLog(@"[DYYY][glass] 发布与朋友互换 idx %ld <-> %ld", (long)publishIdx, (long)friendsIdx);
-        }
-    }
+    CGFloat buttonWidth = (visibleButtons.count > 0) ? (totalWidth / visibleButtons.count) : 0;
 
-    // —— 按钮布局：与玻璃层共用同一套几何，保证胶囊和按钮永远对齐 ——
-    BOOL glassMinimized = DYYYGlassTabBarMinimized && DYYYGetBool(@"DYYYMinimizeTabBarOnScroll");
-    DYYYGlassTabBarButtonCount = visibleButtons.count;
-
-    // 图标/文字尺寸：未设置时取行为对照的默认值 28 / 10
-    id iconSizeValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTabBarIconSize"];
-    CGFloat iconSize = iconSizeValue ? [[iconSizeValue description] doubleValue] : 28.0;
-    iconSize = MIN(32.0, MAX(16.0, iconSize));
-    id textSizeValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTabBarTextSize"];
-    CGFloat textSize = textSizeValue ? [[textSizeValue description] doubleValue] : 10.0;
-    textSize = MIN(14.0, MAX(8.0, textSize));
-
+    // 均匀布局按钮
     for (NSInteger i = 0; i < visibleButtons.count; i++) {
         UIView *button = visibleButtons[i];
-        BOOL active = NO;
-        if ([button isKindOfClass:generalButtonClass]) {
-            // status == 2 表示选中，与「禁用首页刷新」用的是同一个字段
-            active = (((AWENormalModeTabBarGeneralButton *)button).status == 2);
-        }
-        if (glassMinimized) {
-            button.alpha = active ? 1.0 : 0.0;
-            button.userInteractionEnabled = NO;
-        } else {
-            button.alpha = 1.0;
-            button.userInteractionEnabled = YES;
-        }
-        CGRect target = DYYYGlassButtonFrame(self.bounds, self.safeAreaInsets,
-                                             visibleButtons.count, (NSUInteger)i, glassMinimized);
-        if (!CGRectEqualToRect(button.frame, target)) button.frame = target;
-
-        // —— 图标大小 / 文字大小 ——
-        DYYYResizeTabBarButtonContent(button, iconSize, textSize);
+        button.frame = CGRectMake(offsetX + i * buttonWidth, button.frame.origin.y, buttonWidth, button.frame.size.height);
     }
-
-    // 液态玻璃：按钮算完再挂，才能拿到正确的数量算胶囊宽度。
-    [DYYYGlassPlate syncGlassOnView:self
-                             fromTop:NO
-                           toggleKey:@"DYYYBottomGlass"
-                             blurKey:@"DYYYBottomGlassBlur"
-                             fillKey:@"DYYYBottomGlassFill"
-                        drivesTabBar:YES];
 
     // 禁用首页刷新功能
     if (DYYYGetBool(@"DYYYDisableHomeRefresh")) {
@@ -7496,20 +7421,9 @@ static Class TagViewClass = nil;
         objc_setAssociatedObject(self, &kDYYYGlobalTransparencyBaseAlphaKey, @(alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
-    // 详情页顶部导航栏里的 AWEElementStackView 是承载控件的容器，
-    // 不是文案，不该吃全局透明度 —— 否则整条导航栏（含背景）会被乘成 0.6，
-    // 视频从后面透出来，就是用户看到的那片雾。
-    BOOL insideNaviBar = NO;
-    for (UIView *ancestor = self.superview; ancestor; ancestor = ancestor.superview) {
-        if ([NSStringFromClass([ancestor class]) containsString:@"NaviBarContainer"]) {
-            insideNaviBar = YES;
-            break;
-        }
-    }
-
     // 值守全局透明度
     CGFloat finalAlpha = alpha;
-    if (!isApplyingGlobal && !insideNaviBar && self.tag != DYYY_IGNORE_GLOBAL_ALPHA_TAG && gGlobalTransparency != kInvalidAlpha) {
+    if (!isApplyingGlobal && self.tag != DYYY_IGNORE_GLOBAL_ALPHA_TAG && gGlobalTransparency != kInvalidAlpha) {
         CGFloat clampedAlpha = MIN(MAX(alpha, 0.0), 1.0);
         finalAlpha = clampedAlpha * gGlobalTransparency;
     }
@@ -9030,47 +8944,15 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
 
 %hook AWEGradientView
 - (void)layoutSubviews {
-    %orig;
-
-    // ① 全屏：去掉屏幕上缘 / 下缘那两片大面积黑色渐变
-    //    诊断包实测量到的是 428×111（顶部）和 428×280（底部），
-    //    都远大于按钮上的 44×44 小渐变，用尺寸就能精确区分。
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
-        CGRect bounds = self.bounds;
-        if (CGRectGetWidth(bounds) > 300.0 && CGRectGetHeight(bounds) > 60.0) {
-            self.hidden = YES;
-            return;
-        }
-    }
-
-    // ② 原有「隐藏遮罩效果」：只管播放/暂停按钮上的小渐变，语义不变
     if (DYYYGetBool(@"DYYYHideGradient")) {
         UIView *parent = self.superview;
-        if ([parent.accessibilityLabel isEqualToString:@"暂停，按钮"] || [parent.accessibilityLabel isEqualToString:@"播放，按钮"] ||
-            [parent.accessibilityLabel isEqualToString:@"“切换视角，按钮"] || [parent isKindOfClass:%c(AWEStoryProgressContainerView)]) {
+        if ([parent.accessibilityLabel isEqualToString:@"暂停，按钮"] || [parent.accessibilityLabel isEqualToString:@"播放，按钮"] || [parent.accessibilityLabel isEqualToString:@"“切换视角，按钮"] ||
+            [parent isKindOfClass:%c(AWEStoryProgressContainerView)]) {
             self.hidden = YES;
         }
+        return;
     }
-}
-
-// 全屏时强制压住屏幕上缘/下缘的大面积渐变。
-//
-// 诊断包 113511 的追踪日志证明：layoutSubviews 里设过 hidden=YES 之后，
-// 抖音会在别处反复调 setHidden(NO) 把它显示回来（日志里连续十几条
-// setHidden(0) size=428×111 / 428×280 fullScreen=ON），
-// 所以只在 layoutSubviews 里设一次是压不住的，必须在这一层拦。
-//
-// 只拦「宽 > 300 且 高 > 60」的大面积层，播放/暂停按钮上 44×44 的小渐变
-// 不受影响，原有「隐藏遮罩效果」语义不变。
-- (void)setHidden:(BOOL)hidden {
-    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
-        CGRect gradientBounds = self.bounds;
-        if (CGRectGetWidth(gradientBounds) > 300.0 && CGRectGetHeight(gradientBounds) > 60.0) {
-            %orig(YES);
-            return;
-        }
-    }
-    %orig(hidden);
+    %orig;
 }
 %end
 
@@ -10313,9 +10195,6 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
 
 %end
 
-// 在 DYYYHooksFeed.xm 里定义：评论输入栏（Swift 类）的运行时挂载
-extern void DYYYInstallCommentInputGlassHook(void);
-
 %ctor {
     // 诊断浮层：启动早期一次性安装（hidden 待命），不抢焦点、不参与转场
     DYYYDiagnosticsOverlayInstall();
@@ -10327,8 +10206,6 @@ extern void DYYYInstallCommentInputGlassHook(void);
     // 立即检查会产生"类未找到"误报。延后到启动完成后执行，保证结果可信。
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-                     // 评论输入栏是 Swift 类，必须在抖音注册完类之后再挂。
-                     DYYYInstallCommentInputGlassHook();
                      [DYYYClassRegistry runStartupAudit];
                      // hook 健康度：期望值 = 编译期 hook 块内方法总数（见脚本统计）。
                      // 实际生效数靠运行时扫 _logos_method$ 前缀得到。

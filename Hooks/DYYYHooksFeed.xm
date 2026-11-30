@@ -7,7 +7,6 @@
 //
 
 #import "DYYYShared.h"
-#import "DYYYGlassPlate.h"
 #import "DYYYTargets.h"
 #import <QuartzCore/QuartzCore.h>
 #import <AVFoundation/AVFoundation.h>
@@ -146,29 +145,19 @@
     %orig;
     applyTopBarTransparency(self);
 }
-
-- (void)layoutSubviews {
-    %orig;
-    // 每次布局都重新套一遍文字/图标的透明度。
-    // 只在 didMoveToSuperview 里套一次是不够的：抖音后续会创建或复用这些
-    // label / imageView，alpha 会被重置回 1.0，表现为「设置改了完全没反应」。
-    applyTopBarTransparency(self);
-
-    // 液态玻璃：只铺顶栏这 44pt，不延伸到状态栏。幂等，不重复叠加。
-    [DYYYGlassPlate syncGlassOnView:self
-                             fromTop:YES
-                           toggleKey:@"DYYYTopGlass"
-                             blurKey:@"DYYYTopGlassBlur"
-                             fillKey:@"DYYYTopGlassFill"
-                        drivesTabBar:NO];
-}
-// 不再改写容器 alpha。
-//
-// 旧实现把「设置顶栏透明」的值直接套在这个容器上，背景跟着一起变淡，
-// 视频从顶栏后面透出来，全屏时就是上下那两片雾。
-// 容器必须保持 1.0，文字/图标的透明度由 applyTopBarTransparency 逐个子视图处理。
 - (void)setAlpha:(CGFloat)alpha {
-    %orig(alpha);
+    NSString *transparentValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTopBarTransparent"];
+    if (transparentValue && transparentValue.length > 0) {
+        CGFloat alphaValue = [transparentValue floatValue];
+        if (alphaValue >= 0.0 && alphaValue <= 1.0) {
+            CGFloat finalAlpha = (alphaValue < 0.011) ? 0.011 : alphaValue;
+            %orig(finalAlpha);
+        } else {
+            %orig(1.0);
+        }
+    } else {
+        %orig(1.0);
+    }
 }
 %end
 
@@ -600,60 +589,3 @@ static BOOL DYYYIsInHomeFeedContext(UIView *view) {
     %orig;
 }
 %end
-
-// ============================================================
-// 液态玻璃：评论输入栏 与 个人页顶栏
-// ============================================================
-// 挂点来自诊断包 101150（评论页）和 101214 / 101305（两个主页）：
-//   评论输入栏   CommentInputContainerView  {0,844},{428,82}
-//   个人页顶栏   AWEProfileNavigationPlatformV2ContainerView {0,0},{428,44}
-//
-// 「别人主页」和「我的主页」用的是同一个类，所以只挂一处、只给一个开关，
-// 不做两个开关管同一个视图（那样会出现开着 A 却关掉 B 的拧巴状态）。
-//
-// Dual 那个容器也在页面上（{0,47},{428,44}），但它是双栏布局的副容器，
-// 主容器已经覆盖了整个导航区，挂两个会导致玻璃叠两层，所以只挂主容器。
-
-// 评论输入栏是 Swift 类，真实运行名带 mangled 前缀：
-//   _TtC28AWECommentInputViewSwiftImpl25CommentInputContainerView
-// %hook 只能写编译期类名，这里是运行时查类再挂方法。
-void DYYYInstallCommentInputGlassHook(void) {
-    Class commentInputClass = objc_getClass("_TtC28AWECommentInputViewSwiftImpl25CommentInputContainerView");
-    if (!commentInputClass) {
-        NSLog(@"[DYYY][glass] 评论输入栏类未找到，跳过挂载");
-        return;
-    }
-    SEL layoutSel = @selector(layoutSubviews);
-    Method original = class_getInstanceMethod(commentInputClass, layoutSel);
-    if (!original) {
-        NSLog(@"[DYYY][glass] 评论输入栏没有 layoutSubviews，跳过挂载");
-        return;
-    }
-    IMP originalIMP = method_getImplementation(original);
-    void (^block)(id) = ^(id self) {
-        ((void (*)(id, SEL))originalIMP)(self, layoutSel);
-        UIView *view = (UIView *)self;
-        [DYYYGlassPlate syncGlassOnView:view
-                                 fromTop:NO
-                               toggleKey:@"DYYYCommentInputGlass"
-                                 blurKey:@"DYYYCommentInputGlassBlur"
-                                 fillKey:@"DYYYCommentInputGlassFill"
-                            drivesTabBar:NO];
-    };
-    IMP newIMP = imp_implementationWithBlock(block);
-    method_setImplementation(original, newIMP);
-    NSLog(@"[DYYY][glass] 评论输入栏玻璃已挂载");
-}
-
-%hook AWEProfileNavigationPlatformV2ContainerView
-- (void)layoutSubviews {
-    %orig;
-    [DYYYGlassPlate syncGlassOnView:self
-                             fromTop:YES
-                           toggleKey:@"DYYYProfileTopGlass"
-                             blurKey:@"DYYYProfileTopGlassBlur"
-                             fillKey:@"DYYYProfileTopGlassFill"
-                        drivesTabBar:NO];
-}
-%end
-

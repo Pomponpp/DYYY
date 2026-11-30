@@ -117,17 +117,17 @@ BOOL commentLivePhotoNotWaterMark = DYYYGetBool(@"DYYYCommentLivePhotoNotWaterMa
     %orig;
     [DYYYFloatingButtonCoordinator commentController:self visible:YES];
     [DYYYCommentPlaybackCoordinator commentController:self visible:YES];
-    // 顶栏透明只作用于文字/图标。这里原本只改「搜索」单个控件的 alpha，
-    // 但下限被抬到 0.011，设 0 也回不到完全消失，与设置语义不符，改成直接用原值。
     NSString *transparentValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTopBarTransparent"];
     if (transparentValue && transparentValue.length > 0) {
         CGFloat alphaValue = [transparentValue floatValue];
         if (alphaValue >= 0.0 && alphaValue <= 1.0) {
+
             UIView *parentView = self.view.superview;
             if (parentView) {
                 for (UIView *subview in parentView.subviews) {
                     if ([subview.accessibilityLabel isEqualToString:@"搜索"]) {
-                        subview.alpha = alphaValue;
+                        CGFloat finalAlpha = (alphaValue < 0.011) ? 0.011 : alphaValue;
+                        subview.alpha = finalAlpha;
                     }
                 }
             }

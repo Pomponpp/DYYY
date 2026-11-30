@@ -384,29 +384,7 @@ static const CGFloat kDYYYDetailHeightTol = 0.5;
                 [NSStringFromClass(view.class) containsString:@"Background"] || (decoration && coversBar);
             if (background) {
                 UIView *skin = [bar respondsToSelector:@selector(skinContainerView)] ? [(AWENormalModeTabBar *)bar skinContainerView] : nil;
-                // 裸 UIView 容器也要认：诊断包实测底栏里有个 428×83 的 UIView
-                // 一直 hidden=0 alpha=1.0，里面的 AWENormalModeTabBarBlurView 虽然被隐藏了，
-                // 但这个容器本身还在画底色，所以底栏看着仍有背景。
-                // 只认「铺满底栏 + 不含任何 UIControl」的裸容器，避免误伤按钮区。
-                BOOL plainContainer = NO;
-                if ([view isMemberOfClass:[UIView class]] && coversBar) {
-                    BOOL hasControl = NO;
-                    for (UIView *child in view.subviews) {
-                        if ([child isKindOfClass:[UIControl class]]) {
-                            hasControl = YES;
-                            break;
-                        }
-                    }
-                    plainContainer = !hasControl && view.subviews.count <= 2;
-                }
-                // SkinView 也算背景：诊断包 135045 实测，AWETabBarSkinContainerView 已隐藏，
-                // 但它内部的 AWETabBarSkinView（428×83、alpha=1.0、hidden=0）仍在画底色，
-                // 容器隐藏对子视图不起作用（clipsToBounds=NO），所以必须直接把 SkinView 也按背景处理。
-                NSString *viewClassName = NSStringFromClass(view.class);
-                BOOL isSkinView = [viewClassName containsString:@"SkinView"];
-                BOOL backgroundOnly = view != bar && (view == skin || [viewClassName containsString:@"Background"] ||
-                                                     isSkinView ||
-                                                     [view isKindOfClass:[UIImageView class]] || plainContainer);
+                BOOL backgroundOnly = view != bar && (view == skin || [NSStringFromClass(view.class) containsString:@"Background"] || [view isKindOfClass:[UIImageView class]]);
                 if (![state.bottomBackgrounds objectForKey:view]) {
                     UIVisualEffect *effect = [view isKindOfClass:[UIVisualEffectView class]] ? ((UIVisualEffectView *)view).effect : nil;
                     NSMutableDictionary *saved = [@{@"color": view.backgroundColor ?: [NSNull null], @"opaque": @(view.opaque), @"effect": effect ?: [NSNull null]} mutableCopy];
@@ -446,10 +424,9 @@ static const CGFloat kDYYYDetailHeightTol = 0.5;
     // 输入栏底色统一：全屏开就不分页面（视频在某一页铺满，底栏底色
     // 就在那一页让开），避免各页面深浅不一致。旧实现限定"仅详情页"，
     // 导致推荐页/喜欢页/收藏页的输入栏深浅不一。
-    // 两个开关各管各的：全屏只管页面几何，底栏透明只认「隐藏底栏背景」。
-    // 曾经写成「全屏开也透明」，导致关掉底栏开关后输入栏仍然透，
-    // 用户调不到自己想要的组合。
-    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg");
+    // 两开关独立、一家人：全屏开 → 全屏的透明自动覆盖输入栏；
+    // 「隐藏底栏背景」开 → 独立生效，不依赖全屏。任一开即透明。
+    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg") || DYYYGetBool(@"DYYYEnableFullScreen");
     [self layoutBottomBar:view controller:controller enabled:enabled];
 }
 + (CGFloat)bottomOccupiedHeightForView:(UIView *)view {
@@ -619,8 +596,7 @@ static const CGFloat kDYYYDetailHeightTol = 0.5;
             }
         }
     }
-    // 同上：底栏透明只由「隐藏底栏背景」决定，playback 只是调用方上下文，不参与判定。
-    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg");
+    BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg") || (DYYYGetBool(@"DYYYEnableFullScreen") && playback);
     [self layoutBottomBar:bar controller:nil enabled:enabled];
 }
 

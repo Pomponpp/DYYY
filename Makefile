@@ -38,7 +38,6 @@ TWEAK_NAME = DYYY
 
 DYYY_FILES = Core/DYYYConfigCache.m Core/DYYYClassRegistry.m Features/Fullscreen/DYYYFullscreenCoordinator.m Features/Comment/DYYYCommentBlurCoordinator.m Features/Fullscreen/DYYYFullscreenGeometry.m Hooks/DYYY.xm Features/Fullscreen/DYYYHooksFullscreen.xm Hooks/DYYYHooksTabBar.xm Features/Comment/DYYYHooksComment.xm Hooks/DYYYHooksProfile.xm Hooks/DYYYHooksFeed.xm Hooks/DYYYHooksMedia.xm Hooks/DYYYHooksLive.xm Settings/DYYYHooksSettings.xm Hooks/DYYYHooksGlobal.xm UI/DYYYFloatClearButton.xm UI/DYYYFloatSpeedButton.m Settings/DYYYSettings.xm Hooks/DYYYABTestHook.xm Hooks/DYYYLongPressPanel.xm Settings/DYYYSettingsHelper.m Settings/DYYYImagePickerDelegate.m Settings/DYYYBackupPickerDelegate.m Settings/DYYYSettingViewController.m UI/DYYYBottomAlertView.m UI/DYYYCustomInputView.m UI/DYYYOptionsSelectionView.m UI/DYYYIconOptionsDialogView.m UI/DYYYAboutDialogView.m UI/DYYYKeywordListView.m UI/DYYYFilterSettingsView.m UI/DYYYConfirmCloseView.m UI/DYYYToast.m Core/DYYYManager.m Core/DYYYUtils.m Core/CityManager.m Core/AWMSafeDispatchTimer.m
 DYYY_FILES += Core/DYYYDownloadScheduler.m
-DYYY_FILES += UI/DYYYGlassPlate.m
 DYYY_FILES += Features/Comment/DYYYDetailRowPolicy.c
 DYYY_FILES += Features/Comment/DYYYCommentPlaybackCoordinator.m Features/Comment/DYYYCommentPlaybackHooks.xm
 DYYY_FILES += UI/DYYYFloatingButtonCoordinator.m

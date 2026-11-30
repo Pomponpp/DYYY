@@ -597,14 +597,6 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 @interface CommentInputContainerView : UIView
 @end
 
-// 个人页顶部导航（「别人主页」和「我的主页」共用同一个类，诊断包 101214/101305 确认）
-@interface AWEProfileNavigationPlatformV2ContainerView : UIView
-@end
-
-// 个人页导航栏：同一页面还有 Dual 两个容器，一并在玻璃挂载时跳过，只挂主容器
-@interface AWEProfileNavigationPlatformV2DualContainerView : UIView
-@end
-
 @interface AWELongPressPanelTableViewController : UIViewController
 @property(nonatomic, strong) AWEAwemeModel *awemeModel;
 @end

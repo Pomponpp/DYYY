@@ -512,24 +512,9 @@ static char kDYYYCell843CountKey;
 
 - (void)layoutSubviews {
     %orig;
-    // 这层同样挂在视频/底栏交界处，属于底栏背景的一部分，
-    // 一并归「隐藏底栏背景」。
-    if (DYYYGetBool(@"DYYYHideBottomBg")) {
+    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
         self.hidden = YES;
     }
-}
-
-// 临时诊断：记录谁在改 hidden，只打日志不改行为。
-// 现象是顶栏/底栏毛玻璃偶发，怀疑抖音在布局之后又把 hidden 设回 NO。
-- (void)setHidden:(BOOL)hidden {
-    static NSInteger sCount = 0;
-    if (sCount < 40) {
-        sCount++;
-        NSLog(@"[DYYY][blur-trace] AdaptionBlur setHidden(%d) size=%@ hideBottom=%@",
-              hidden ? 1 : 0, NSStringFromCGRect(self.bounds),
-              DYYYGetBool(@"DYYYHideBottomBg") ? @"ON" : @"OFF");
-    }
-    %orig(hidden);
 }
 
 %end
@@ -544,34 +529,9 @@ static char kDYYYCell843CountKey;
 
 - (void)layoutSubviews {
     %orig;
-    // 这是底栏自己的毛玻璃，按「底栏管底栏」归「隐藏底栏背景」，
-    // 不再跟着全屏开关走。
-    if (DYYYGetBool(@"DYYYHideBottomBg")) {
+    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
         self.hidden = YES;
     }
 }
 
-// 临时诊断：同上，记录 hidden / alpha 的每一次改动。
-- (void)setHidden:(BOOL)hidden {
-    static NSInteger sCount = 0;
-    if (sCount < 40) {
-        sCount++;
-        NSLog(@"[DYYY][blur-trace] TabBarBlur setHidden(%d) size=%@ hideBottom=%@",
-              hidden ? 1 : 0, NSStringFromCGRect(self.bounds),
-              DYYYGetBool(@"DYYYHideBottomBg") ? @"ON" : @"OFF");
-    }
-    %orig(hidden);
-}
-
-- (void)setAlpha:(CGFloat)alpha {
-    static NSInteger sCount = 0;
-    if (sCount < 20 && alpha < 0.99) {
-        sCount++;
-        NSLog(@"[DYYY][blur-trace] TabBarBlur setAlpha(%.2f) size=%@",
-              alpha, NSStringFromCGRect(self.bounds));
-    }
-    %orig(alpha);
-}
-
 %end
-
