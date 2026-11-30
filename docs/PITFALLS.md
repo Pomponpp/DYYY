@@ -545,3 +545,180 @@ dh - dm   # ← 声明了没实现
 
 **写检查脚本时，正则一定要处理多行方法签名（拼接到 `{` 或 `;`），
 否则只取到第一段选择器，比对必然失败。**
+
+---
+
+## 28. 目录归置后 CI 完全不触发（两个陷阱，缺一不可）
+
+把源码从根目录搬到 `Core/` `Features/` `UI/` `Settings/` `Hooks/` `Diagnostics/` 之后，
+**改了源码却不出构建**。两处独立的路径判断都只认根目录：
+
+### 28.1 workflow 的 on.push.paths
+
+```yaml
+paths:
+  - '*.xm'      # 只匹配根目录
+```
+
+改成 `**/*.xm`。GitHub Actions 的 `**/` 可匹配零层，根目录文件仍计入。
+`build.yml` 的 10 个后缀、`tests.yml` 的 3 个后缀都要改。
+
+### 28.2 .github/scripts/build-relevance.sh（更隐蔽）
+
+```bash
+if [[ "$path" != */* ]]; then      # 要求路径不含斜杠
+    case "$path" in *.xm|*.m|...) return 0;;
+```
+
+`changes` job 用它判断「这次改动和构建有关吗」。归置后所有源码路径都带斜杠，
+**全部被判为无关 → `should_build=false` → build job 直接 skipped**。
+
+诡异之处：**构建显示 success，但没有 artifact**，发布因找不到 artifact 而失败
+（`Unable to resolve artifact name for run NNN`）。
+
+**排查顺序**：改了源码不出构建 → 先看 `on.push.paths`，再看 `build-relevance.sh`；
+出构建但没产物 → 看 `changes` job 的 `should_build` 输出。
+
+---
+
+## 29. 设置项的条目和它的 cellTappedBlock 必须同组
+
+`DYYYSettings.xm` 里每个分类是一个数组（`appearanceSettings` / `videoSettings` / …），
+各自有独立的 `for (NSDictionary *dict in xxxSettings)` 循环。
+
+**条目在哪一组，覆盖逻辑就必须写在哪一组的循环里。**
+
+案例：`DYYYDanmuColorMode` 条目在 `appearanceSettings`，
+但它的 Picker 覆盖被写进了 `videoSettings` 的循环 —— 那个循环遍历不到它，
+于是走 `cellType 26` 的默认处理，弹出来是文本输入框。
+
+注意 `appearanceSettings` 的循环原本只有 `createSettingItem` + `addObject`，
+没有 if-else 链，所以要就地加判断。
+
+**验证方法**：改完在设置里点一下，看形状对不对（下拉 / 输入框 / 开关）。
+
+---
+
+## 30. 自己创建的 UILabel 默认是黑字，颜色应用不能加守卫
+
+```objc
+UILabel *label = [[UILabel alloc] init];   // textColor 默认 blackColor
+label.text = @"12:34/56:78";               // 不设颜色 → 黑
+```
+
+正确做法是**无条件**调用颜色应用：
+
+```objc
+[DYYYUtils applyColorSettingsToLabel:label colorHexString:colorScheme seed:nil];
+// colorScheme 为 nil 时内部走白色分支
+```
+
+错误做法：
+
+```objc
+if (colorScheme.length > 0) {              // 空值整段跳过
+    [DYYYUtils applyColorSettingsToLabel:...];
+}
+```
+
+结果：颜色值留空时标签保持 UILabel 默认黑，表现为「固定颜色模式默认是黑色」。
+
+**规则**：`applyColorSettingsToLabel:` 自身已处理 nil / 空串（走白色），
+**调用方不要再加长度守卫**。
+
+---
+
+## 31. 改布局坐标必须对照实机诊断包，不能凭公式推
+
+给进度条时间标签做「上/下方 4 档」时，按「距进度条 3pt」重新算基准：
+
+| 版本 | 上方档位 y | 标签底边 |
+|---|---|---|
+| 初版 | `MinY - 12.5` = 181.6 | 压住进度条 2.5pt |
+| 改动后 | `MinY - labelHeight - 3` = 176.1 | 距进度条 3pt |
+
+上移 5.5pt 就顶进文案区（y≈140~180），视觉上与时间文字重叠。
+
+用户反馈「原来的不重叠，改了才重叠」，说明初版那个 -12.5 是刻意压着进度条的，
+不是随手写的。抬高看起来更「规范」，实际破坏了既有视觉平衡。
+
+**教训**：布局常量改动前先用诊断包量出关联元素的实际坐标；
+看似更合理的间距，可能正好撞进另一块内容；用户说「原来不这样」时，优先恢复原值。
+
+---
+
+## 32. 补功能前先查底层能力是否已存在
+
+要给「颜色模式」补 6 种，以为要新写两种（固定彩虹 / 自定义渐变）。
+查 `_staticGradientColorsForHexString:` 才发现：
+
+```objc
+if (hex == "rainbow")  return _baseRainbowColors;   // 固定彩虹，早就支持
+if (hex 含逗号) { 解析 ≥2 色 → 返回 }               // 自定义渐变，早就支持
+```
+
+**六种模式的实际能力一直都在，缺的只是一个可见的选择器 UI。**
+
+**教训**：改功能前先读解析层 / 工具层，看目标能力是否已实现、只是没暴露到 UI。
+
+---
+
+## 33. 改别人的工作代码前，先把整条链路读完，再动手
+
+底栏玻璃那条线上一连三版都没修好「顶栏透明度无效」，根因是**没有先读完实现就动手**：
+
+| 轮次 | 做了什么 | 应该先做 |
+|---|---|---|
+| 第 1 版 | 把「改容器 alpha」改成「改子视图 alpha」 | 先从诊断包确认目标控件的实际 alpha |
+| 第 2 版 | 加 `layoutSubviews` 重新套 | 先确认函数是否真的执行到那一层 |
+| 第 3 版 | 修 Mask 跳过问题 | 先把递归深度和层数逐层列出来 |
+
+三轮改完，问题仍然是「文字那一支够不到」。
+
+**检查清单**（改任何既有功能之前）：
+
+1. **读完整实现**：不只改的那几行，要读函数整体 + 语义
+2. **找全调用点**：`grep` 函数名，确认谁在什么时候调
+3. **看运行时数据**：诊断包里目标控件的 alpha / frame / hidden 实际是什么
+4. **逐层核算**：涉及递归、布局层级时，把层数和命中条件列成表核一遍
+5. **一句人能听懂的话说清根因**，再动手
+
+**只凭「看着像」就连改数版，把好功能改废，是这次最大的教训。**
+
+---
+
+## 34. 回滚用 revert，不用 reset
+
+把一批改动整段撤掉时：
+
+| 方式 | 后果 |
+|---|---|
+| `git reset --hard` | 提交从分支上消失，只能靠 reflog 找回 |
+| **`git revert --no-commit <a> <b> ...`** | **历史保留；以后想单独取回其中某一项，revert 那个 revert 就行** |
+
+**推荐写法：**
+
+```bash
+git revert --no-commit <新> <旧> ...   # 由新到旧排列
+git commit -F message.txt
+git diff <目标 commit> --stat          # 应为空，证明回到目标状态
+```
+
+**关键**：revert 后必须用 `git diff <目标commit>` 验证差异为空，
+否则说明中间有提交没撤干净（或某次 revert 有冲突被跳过）。
+
+---
+
+## 35. 大型新功能先出最小可验证版本，别一次铺开
+
+一次上了：4 个区域 × （开关 + 模糊度 + 填充度）+ 底栏布局（收起 / 图标 / 文字 / 互换）
++ 总开关 + 恢复默认 + 4 个挂点。全部完成后才发现底栏收起后点不动、观感也不对，只能整段回滚。
+
+**正确节奏**：
+
+1. 先做**一个区域**（底栏），只验证「玻璃能不能出来、能不能关」
+2. 观感确认后，再接第二个区域
+3. 交互（滚动淡入、收起）**单独一轮**，不和视觉改动混在一起
+4. 菜单最后做，它只是把已验证的项摆到界面上
+
+**一次改太多，出问题时无法定位是哪一部分导致的，回滚成本也成倍上升。**
