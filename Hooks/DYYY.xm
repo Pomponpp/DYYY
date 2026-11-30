@@ -9042,16 +9042,21 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
     }
 }
 
-// 临时诊断：记录大面积渐变什么时候被重新显示（只打日志，不拦）。
+// 全屏时强制压住屏幕上缘/下缘的大面积渐变。
+//
+// 诊断包 113511 的追踪日志证明：layoutSubviews 里设过 hidden=YES 之后，
+// 抖音会在别处反复调 setHidden(NO) 把它显示回来（日志里连续十几条
+// setHidden(0) size=428×111 / 428×280 fullScreen=ON），
+// 所以只在 layoutSubviews 里设一次是压不住的，必须在这一层拦。
+//
+// 只拦「宽 > 300 且 高 > 60」的大面积层，播放/暂停按钮上 44×44 的小渐变
+// 不受影响，原有「隐藏遮罩效果」语义不变。
 - (void)setHidden:(BOOL)hidden {
-    CGRect gradientBounds = self.bounds;
-    if (CGRectGetWidth(gradientBounds) > 300.0 && CGRectGetHeight(gradientBounds) > 60.0) {
-        static NSInteger sGradCount = 0;
-        if (sGradCount < 40) {
-            sGradCount++;
-            NSLog(@"[DYYY][blur-trace] Gradient setHidden(%d) size=%@ fullScreen=%@",
-                  hidden ? 1 : 0, NSStringFromCGRect(gradientBounds),
-                  DYYYGetBool(@"DYYYEnableFullScreen") ? @"ON" : @"OFF");
+    if (DYYYGetBool(@"DYYYEnableFullScreen")) {
+        CGRect gradientBounds = self.bounds;
+        if (CGRectGetWidth(gradientBounds) > 300.0 && CGRectGetHeight(gradientBounds) > 60.0) {
+            %orig(YES);
+            return;
         }
     }
     %orig(hidden);
