@@ -149,6 +149,11 @@
 
 - (void)layoutSubviews {
     %orig;
+    // 每次布局都重新套一遍文字/图标的透明度。
+    // 只在 didMoveToSuperview 里套一次是不够的：抖音后续会创建或复用这些
+    // label / imageView，alpha 会被重置回 1.0，表现为「设置改了完全没反应」。
+    applyTopBarTransparency(self);
+
     // 液态玻璃：只铺顶栏这 44pt，不延伸到状态栏。幂等，不重复叠加。
     [DYYYGlassPlate syncGlassOnView:self
                              fromTop:YES

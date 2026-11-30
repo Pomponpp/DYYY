@@ -399,7 +399,13 @@ static const CGFloat kDYYYDetailHeightTol = 0.5;
                     }
                     plainContainer = !hasControl && view.subviews.count <= 2;
                 }
-                BOOL backgroundOnly = view != bar && (view == skin || [NSStringFromClass(view.class) containsString:@"Background"] ||
+                // SkinView 也算背景：诊断包 135045 实测，AWETabBarSkinContainerView 已隐藏，
+                // 但它内部的 AWETabBarSkinView（428×83、alpha=1.0、hidden=0）仍在画底色，
+                // 容器隐藏对子视图不起作用（clipsToBounds=NO），所以必须直接把 SkinView 也按背景处理。
+                NSString *viewClassName = NSStringFromClass(view.class);
+                BOOL isSkinView = [viewClassName containsString:@"SkinView"];
+                BOOL backgroundOnly = view != bar && (view == skin || [viewClassName containsString:@"Background"] ||
+                                                     isSkinView ||
                                                      [view isKindOfClass:[UIImageView class]] || plainContainer);
                 if (![state.bottomBackgrounds objectForKey:view]) {
                     UIVisualEffect *effect = [view isKindOfClass:[UIVisualEffectView class]] ? ((UIVisualEffectView *)view).effect : nil;

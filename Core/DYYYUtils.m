@@ -2931,10 +2931,13 @@ static BOOL DYYYIsTopBarBackgroundView(UIView *view) {
 }
 
 static void DYYYApplyTopBarForegroundAlpha(UIView *root, CGFloat alpha, NSUInteger depth) {
-    if (!root || depth > 6) return;
+    if (!root || depth > 8) return;
     for (UIView *subview in root.subviews) {
-        if (DYYYIsTopBarBackgroundView(subview)) continue;
-        if (DYYYIsTopBarForegroundView(subview)) {
+        // 背景层本身不设 alpha，但要继续往下找：
+        // AWEFeedMultiTabSegmentedMaskView 这类「名字像背景、实际是容器」的视图
+        // 下面挂着频道文字的 UILabel，直接 continue 会把整棵子树跳过，
+        // 表现为「设置改成 0.1 完全没反应」。
+        if (!DYYYIsTopBarBackgroundView(subview) && DYYYIsTopBarForegroundView(subview)) {
             subview.alpha = alpha;
         }
         DYYYApplyTopBarForegroundAlpha(subview, alpha, depth + 1);
