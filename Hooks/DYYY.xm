@@ -8844,9 +8844,12 @@ static void DYYYAutoPlayProbe(NSString *tag, NSString *payload) {
 - (BOOL)isFeedIPhoneAutoPlayEnabled {
     BOOL result = %orig;
     id kmpService = nil;
+    // self 在编译期只有前向声明，先落到 id 再发消息，
+    // 否则报 "receiver type for instance message is a forward declaration"。
+    id moduleService = (id)self;
     SEL serviceSel = @selector(availableFeedKMPAutoPlayService);
-    if ([self respondsToSelector:serviceSel]) {
-        kmpService = ((id (*)(id, SEL))objc_msgSend)(self, serviceSel);
+    if ([moduleService respondsToSelector:serviceSel]) {
+        kmpService = ((id (*)(id, SEL))objc_msgSend)(moduleService, serviceSel);
     }
     DYYYAutoPlayProbe(@"isFeedIPhoneAutoPlayEnabled",
                       [NSString stringWithFormat:@"ret=%d kmp服务=%@",
