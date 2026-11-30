@@ -1,7 +1,7 @@
 # DYYY 交接文档（HANDOFF）
 
-> 生成：2026-11-20　交接基线：`91a86ba`（dylib 版本号 `DYYY_2.2-9#120`）
-> 用途：任何人（包括三个月后的自己）接手时，先读这一份再看代码。
+> 生成：2026-11-30　交接基线：`b51cf09`（构建 `#493`）
+> 用途：任何人（包括三个月后的自己）接手时，先读这一份，再看代码。
 
 ---
 
@@ -9,339 +9,292 @@
 
 | 项 | 值 |
 |---|---|
-| 项目性质 | iOS 越狱插件（Tweak），用 Logos/Objective-C 写，Theos 编译 |
+| 项目性质 | iOS 越狱插件（Tweak），Logos / Objective-C，Theos 编译 |
 | 作用对象 | 抖音（Aweme）UI 与行为定制 |
-| 目标版本 | **抖音 41.1.0**（只适配最新版，旧版不维护） |
-| 产物 | `DYYY.dylib`（主）+ `com.huami.dyyy_2.2-9_*.deb`（可选） |
-| 注入方式 | TrollStore 注入砸壳 IPA，或越狱包管理器安装 |
-| 代码规模 | 143 个文件 / 43,841 行 / 339 个 `%hook` |
-| 状态 | 功能可用，全屏已重构，诊断子系统完整 |
+| 目标版本 | **抖音 41.3.0** |
+| 测试机型 | iPhone 13 Pro Max（iPhone14,3），**iOS 16.1**（20B79） |
+| 产物 | `DYYY.dylib`（主）+ `com.huami.dyyy_2.2-9_*.deb` |
+| 注入方式 | **App Store 官方抖音 + TrollStore 注入插件**（不改包名、不重签） |
+| 代码规模 | 58 个源文件 / 43,236 行 / 334 个 `%hook` |
+| 包版本 | `2.2-9` |
+| 当前状态 | 功能可用；全屏已重构；诊断子系统完整 |
+
+**iOS 26+ 不在范围内**（上游为它写的代码已删除）。**证书类构建无法测试**。
 
 ---
 
-## 1. 真实版本历史 —— 先读这一节，否则会误判项目进度
+## 1. 编译与发布：本机不能编译，全靠 CI
 
-### 1.1 git 上看到的和历史真相 **不一致**
+**这是接手后第一个会卡住的地方。**
 
-```
-git log  ->  HEAD = 91a86ba  "诊断：进度条位置探针 + 评论分享改从 cell model 取数"
-             父提交 b86ccdd / 1fbd23c / 2e90abc ... （同名提交重复多次）
-```
-
-**远程这 244 个 commit 不是本地 `git commit` 产生的**，而是用 GitHub API 直接造的
-（blob → tree → commit → ref），脚本见 `docs/legacy/push.sh`、`push_v115.sh`。
-
-后果：
-
-- 本地工作副本的 git 索引可能停在很早的提交（例如 `472e082` = #19）
-- 工作区文件却是最新代码（脚本从工作区读文件上传）
-- 于是 `git status` 会显示"上百个未提交改动"，**实际上这些改动零新增，只是远程代码在本地留下的影子**
-
-**判定方法**（接手时先跑一遍）：
-
-```bash
-git fetch origin
-git diff origin/main --stat      # 只有 deletions、没有 modifications → 工作区 ≡ 远程
-```
-
-### 1.2 结论
-
-- **权威 = GitHub `origin/main`**
-- 本地任何"未提交改动"都不要当成新工作，先和 `origin/main` 对比
-- 发布流程改造：以后走正常 `commit → push`，不要再用 API 直推脚本
-
----
-
-## 2. 仓库结构
-
-### 2.1 Hook 入口层（`.xm`）
-
-| 文件 | 职责 |
+| 项 | 事实 |
 |---|---|
-| `DYYY.xm` | 通用 Hook 大头（179 hook / 19 group），正在拆分 |
-| `DYYYHooksFeed.xm` | 首页 Feed（18 hook） |
-| `DYYYHooksFullscreen.xm` | 全屏（15 hook） |
-| `DYYYHooksLive.xm` | 直播（31 hook） |
-| `DYYYHooksMedia.xm` | 媒体/播放器（14 hook） |
-| `DYYYHooksProfile.xm` | 个人主页（7 hook） |
-| `DYYYHooksComment.xm` | 评论（4 hook） |
-| `DYYYHooksSettings.xm` | 设置页（2 hook） |
-| `DYYYHooksTabBar.xm` | 底栏（8 hook） |
-| `DYYYHooksGlobal.xm` | 全局（5 hook） |
-| `DYYYSettings.xm` | 原生设置页改造 + 设置项模型构造（9 hook） |
-| `DYYYLongPressPanel.xm` | 长按面板（8 hook / 1 group） |
-| `DYYYLoginBypassHooks.xm` | 登录兼容（16 hook / 13 group） |
-| `DYYYPrivacyHooks.xm` | 访客/浏览记录拦截（10 hook） |
-| `DYYYFeatureHooks.xm` | 引流/直播伴侣提示（7 hook） |
-| `DYYYCommentPlaybackHooks.xm` | 评论暂停（2 hook） |
-| `DYYYABTestHook.xm` | ABTest 注入（1 hook） |
-| `DYYYProgressUnderlineFix.xm` | 进度条黑线修复（3 hook） |
-| `DYYYFloatClearButton.xm` | 清屏按钮（0 hook，纯 UI） |
+| 本机（Windows） | **没有 Theos，无法本地编译** |
+| 唯一编译途径 | GitHub Actions `build.yml`（`macos-latest`） |
+| 本地能做的验证 | 括号配平、`bash -n`、Logos 块配平、路径引用检查 |
+| 编译真实结果 | **只能看 CI**，本地"看起来没问题"不等于能过 |
 
-**语法自检基线**：19 个 `.xm`，hook 339 + group 33 = end 372，全平衡。
-
-### 2.2 协调器层（`.m`，业务逻辑）
-
-```
-DYYYFullscreenCoordinator     全屏策略/几何应用（最大的一个）
-DYYYFullscreenGeometry        纯几何函数（有单测）
-DYYYCommentBlurCoordinator    评论毛玻璃
-DYYYCommentPlaybackCoordinator 评论暂停 + 看门狗
-DYYYFloatingButtonCoordinator 悬浮按钮统一调度（倍速/清屏/诊断扳手三客户端）
-DYYYClassRegistry             启动自检（关键类存在性 → 日志报告）
-DYYYDiagnostics               运行日志（append/rotate/cleanup/export/audit）
-```
-
-### 2.3 诊断子系统 `DYYYDiagnostics*`（5 组 / 10 文件 / 约 166KB）
-
-已从早期的 `DYYYDiag/` 多文件结构收敛为按职责分组的五组：
-
-```
-DYYYDiagnosticsCore      浮窗开关、透明度、类名直读、日志缓冲、崩溃信号
-DYYYDiagnosticsCapture   视图树/layer 树/VC 链、截图、约束与几何采集
-DYYYDiagnosticsExport    诊断包打包、README、页面文件、兼容审计
-DYYYDiagnosticsCompat    目标类命中审计、hook 健康度统计
-DYYYDiagnosticsOverlay   扳手浮窗、自绘菜单面板、导出流程编排
-```
-
-关键实现约定：
-
-- **类名必须直读运行时内存**，不能用 `class_getName` / `NSStringFromClass` / `class_getSuperclass`。
-  这三个都会触发 Swift 惰性命名安装，进而进入 demangler 断言并 `abort()`，且 `@try` 抓不住。
-  正确路径是三级下探：`class_t` → `bits` → `class_rw_t`/`class_rw_ext_t` → `class_ro_t` → name。
-- **日志走内存环形缓冲**（800 行），导出时一次性落盘。不要每条日志开-写-关文件。
-- **菜单面板自绘**，不走 `presentViewController`。在浮层控制器上 present 系统 UI 会导致
-  键盘焦点缺失、分享面板卡死，并且残留的 `presentedViewController` 会让浮层整窗接管触摸
-  （表现为「界面被灰蒙版盖住、只剩扳手能点」）。
-- **长按扳手 2 秒**可强制复位浮层（清面板 / dismiss 残留 modal / 清导出忙标记 / 刷新窗口），
-  用于灰蒙版状态下自救，不必重启抖音。
-
-### 2.4 业务与工具
-
-```
-DYYYManager(+Scheduler)   下载/保存/合成/ZIP/相册（业务编排层）
-DYYYUtils                 无状态工具（毛玻璃、视图树、颜色、路径、block 签名读取）
-DYYYSettingsHelper        设置依赖、入口查找、协议弹窗
-CityManager               IP 属地（GeoNames + 本地映射）
-DYYYTargets.h             抖音目标类名集中定义
-DYYYShared.h              跨文件共享声明
-_header_categories.h      头文件引入顺序约定
-AwemeHeaders.h            全部抖音私有类声明（**新增声明必须进这里**）
-```
-
-### 2.5 构建与脚本
-
-```
-Makefile                  Theos 构建目标
-control                   deb 元信息
-.github/workflows/        GitHub Actions（macOS runner）
-scripts/check_compat.sh   抖音版本兼容扫描（换版本先跑这个）
-scripts/trollstore_package.sh  注入砸壳 IPA + ldid 重签 → 可装 IPA
-tests/                    3 个单测（几何/悬浮按钮/异步资源）**尚未接进 CI**
-tools/                    类名采集脚本
-```
-
----
-
-## 3. 当前功能状态
-
-| 功能 | 状态 | 备注 |
-|---|---|---|
-| **全屏（首页/详情/清屏/图文）** | ✅ 已重构并稳定 | 表撑满 + 行高只答不改 + setFrame 写入拦截 |
-| **底栏透明** | ✅ | 与全屏联动，作品页已单独处理 |
-| **评论毛玻璃** | ✅ | 面板级 hook + 分区背景写入拦截 |
-| **评论避让视频** | ✅（独立开关，默认关） | 开启时无毛玻璃 |
-| **头像保存（他人主页）** | ✅ 重写实现 | 原生长按入口已被抖音删除，改为自行长按手势 + 统一下载 |
-| **保存去水印** | ✅ 部分 | 优先 `playURL`（无水印）；bytevc2 私有编码需转码 |
-| **诊断工具** | ✅ | 扳手浮窗 5 项菜单 + 诊断包导出（日志/视图树/音频/类 dump/截图） |
-| **广告/推荐/剧集等过滤** | ✅ | 300+ 开关 |
-| **登录兼容 / 浏览记录拦截** | ✅ | 风险较高，改版优先回归此项 |
-| **HDR 亮度上限** | ❌ 已移除 | 试了 6 版全部无效，抖音亮度不走 `UIScreen`，功能已删 |
-
----
-
-## 4. 已知坑（血泪清单，改代码前必读）
-
-| # | 坑 | 教训 |
-|---|---|---|
-| **1** | **`%hook` 不能用宏展开类名** | 曾把 321 处 `%hook 真实类名` 替换成 `%hook DYYY_T_XXX`，结果 **739 个 hook 全部失效、所有功能消失**。Logos 的 `%hook` 接受的是 token，不做宏展开。要集中类名只能靠"生成代码"或"字符串常量"，**不能靠 #define** |
-| **2** | **亮度限制会误伤全站** | 用"亮度突变"判断 HDR，结果普通视频也被压暗。任何全局副作用必须限定作用域（按页面/按播放器实例） |
-| **3** | **`writeToFile` 在诊断导出里连崩 4 版** | 崩溃根因是路径/权限/后台时机组合。最终改为"先写入 App 容器 tmp + 主线程串行 + 完成后才弹分享" |
-| **4** | **大范围删除必须外层→内层** | 887 行死代码清理时，先删被调用的函数会留下悬空调用，必须从最外层 hook 往里删，每批编译验证 |
-| **5** | **`dispatch_sync(main_queue)` 在点击回调里 = 死锁** | 设置页点导出直接卡死。主线程回调里永远别 sync 主队列 |
-| **6** | **全屏禁止逐帧改写 view frame** | 外部每帧写媒体容器 frame 会打停 Metal 渲染 → 画面定格、弹幕照滚。正解是"在抖音写入的那一刻顶回去"，不是"布局后再改" |
-| **7** | **行高统一会引发"拔河"** | 抖音每帧写 843、我们写 926，交替 46 次/秒。正解：**不碰 inset、行高只回答不主动改** |
-| **8** | **macOS runner 15 分钟硬上限** | 双架构 × 三 scheme 会超时被杀，且被杀的 job 不留日志。构建必须控制在 15 分钟内（单架构 + 精简步骤） |
-
----
-
-## 5. 待办
-
-**当前待办以 `TASKS.md` 为准**，本节只保留长期结构性项。
-
-> 历史更正：本节此前记录的「P1 · 隐藏评论分享（未完成）」已经实现。
-> 代码在 `DYYY.xm`：`DYYYCommentShareDiagGroup` 把
-> `ShareCommentHorizontalSectionViewModel` 的 `sectionTotalHeight` 归零，
-> `DYYYCommentShareCellDiagGroup` 配合处理 cell 内容层（透明 + 裁剪），
-> 两组都在 `%ctor` 里 `%init` 动态绑定。三个阶段的演进过程写在代码注释里。
-
-### 结构性待办
-- [ ] `tests/` 三个单测 + `scripts/check_compat.sh` 接进 CI
-- [ ] 巨石 `DYYY.xm` 继续拆分（已拆 9 个 `DYYYHooks*.xm`，还剩主体）
-- [ ] 发布流程的 12 小时冷却机制会让自动发布全部跳过，目前靠手动 `workflow_dispatch` 补发
-- [ ] 剩余失效 hook 核实：多数为假阳性（方法在分类或父类里），暂不影响功能
-
----
-
-## 6. 构建
+### 1.1 推送必须带代理
 
 ```bash
-# 环境：macOS + Theos + iPhoneOS SDK
-export THEOS=~/theos
-make package                 # → packages/com.huami.dyyy_*.deb
-make package DEBUG=0         # 正式包
+GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.proxy=http://127.0.0.1:7897 \
+  push "https://<TOKEN>@github.com/Pomponpp/DYYY.git" main
 ```
 
-CI（`.github/workflows/build.yml`）：
-- runner：`macos-latest`
-- **单 job 必须 15 分钟内完成**，否则被 GitHub 强杀
-- 产物：`packages/DYYY.dylib`（artifact）
+### 1.2 自动发布永远被跳过
 
-注入到砸壳 IPA：
+`publish-release.yml` 有 `RELEASE_MIN_INTERVAL_SECONDS=43200`（12 小时冷却），
+**每次自动触发都显示 `skipped`**。必须手动派发：
 
 ```bash
-./scripts/trollstore_package.sh "抖音 Douyin_41.1.0.ipa" ./DYYY.dylib
-# → 输出已注入并重签的 IPA，TrollStore 直接安装
+curl -X POST -H "Authorization: Bearer <TOKEN>" \
+  "https://api.github.com/repos/Pomponpp/DYYY/actions/workflows/publish-release.yml/dispatches" \
+  -d '{"ref":"main","inputs":{"source_run_id":"<build deb 的 run id>","artifact_name":"","skip_cooldown":"true"}}'
 ```
 
-依赖：`optool`（注入 load command）、`ldid`（重签）。
-
----
-
-## 7. 版本兼容验证
-
-换抖音版本后**先跑这个**，再决定改哪里：
+**关键：`source_run_id` 必须是 `build deb` 那个 job 的 run id，不是 `publish release` 的。**
+取法：
 
 ```bash
-./scripts/check_compat.sh <AwemeCore 路径>
-# AwemeCore 来源：unzip -j 抖音.ipa "Payload/*.app/Frameworks/AwemeCore.framework/AwemeCore"
+curl -s -H "Authorization: Bearer <TOKEN>" \
+  "https://api.github.com/repos/Pomponpp/DYYY/actions/runs?per_page=4"
+# 找 name == "build deb" 且 head_sha 匹配的那条
 ```
 
-输出：hook 目标类在二进制里的存在性清单 + 缺失列表。
+### 1.3 只改文档不触发构建
 
-**41.1.0 基线**：352 个 `%hook` 目标类中 351 存在（1 个为 Logos 动态绑定占位，正常）。
+`build.yml` 的 `on.push.paths` **不含 `*.md`**。改文档不会跑 CI，这是预期行为。
+
+### 1.4 构建配置
+
+```
+TARGET = iphone:clang:latest:14.0
+ARCHS  = arm64 arm64e
+```
+
+三套打包方案（rootful / rootless / roothide）**共享同一个 dylib**，只是安装路径不同。
 
 ---
 
-## 8. 凭证与安全
+## 2. 代码结构（已按功能分目录）
 
-- **历史问题**：旧工作副本的 `.git/config` 与 3 个发布脚本里曾明文存放 GitHub PAT（带 `delete_repo` 权限）
-- **本仓库**：clone 时使用无凭证 URL，`.git/config` 干净
-- **动作项**：旧 token 应在 GitHub Settings → Developer settings 中 **revoke**
-- 需要 push 时用 credential helper 或 SSH，不要把 token 写进脚本
+```
+DYYY/
+├── AwemeHeaders.h          ← 抖音类声明（唯一的大头文件）
+├── DYYYConstants.h / DYYYShared.h / DYYYTargets.h / _header_categories.h
+│
+├── Core/         7 个    工具层：DYYYUtils / DYYYManager / DYYYConfigCache
+│                          DYYYDownloadScheduler / AWMSafeDispatchTimer
+│                          CityManager / DYYYClassRegistry
+├── Features/    16 个    功能协调器
+│   ├── Fullscreen/        全屏协调器 + 几何纯函数 + 全屏 hooks
+│   ├── Comment/           评论区（毛玻璃、播放协调、行高策略）
+│   ├── Privacy/           隐私记录上传拦截
+│   ├── Login/             登录相关
+│   ├── Hide/              消息页 / 我的页隐藏
+│   └── Runtime/           运行时 hook 安装器
+├── UI/          13 个    自定义视图（面板、浮窗、按钮等）
+├── Settings/     6 个    两套设置页 + 设置辅助类
+├── Hooks/       11 个    Logos 入口，主体是 DYYY.xm
+└── Diagnostics/  5 个    诊断子系统（Core / Capture / Export / Compat / Overlay）
+```
+
+### 2.1 `#import` 靠 Makefile 的 `-I` 生效
+
+```makefile
+DYYY_CFLAGS = ... -ICore -IFeatures -IFeatures/Fullscreen -IFeatures/Comment \
+              -IFeatures/Privacy -IFeatures/Login -IFeatures/Hide -IFeatures/Runtime \
+              -IUI -ISettings -IHooks -IDiagnostics
+```
+
+**所有 `#import "DYYYUtils.h"` 这类写法在子目录里照样有效，不要改成相对路径。**
+
+**新增含头文件的目录时，必须同时往 `DYYY_CFLAGS` 补 `-I`**，否则报
+`'XXX.h' file not found`（#478 就是这么挂的）。
 
 ---
 
-## 9. 接手第一周建议
+## 3. 操作纪律（每一条都是血换来的）
 
-1. 读 `AGENTS.md`（工程约定）+ 本文件 + `docs/PITFALLS.md`（踩坑清单，共 21 条）
-2. `git fetch && git diff origin/main --stat` 确认工作区与远程一致
-3. `./scripts/check_compat.sh` 对着目标抖音版本跑一遍，拿到当前基线
-4. 找一个低风险开关改一行 → 走完整链路（编译 → 注入 → 真机 → 回滚），熟悉流程
-5. 再动 `TASKS.md` 里的待办
-
----
-
-## 10. 项目归宿与上游动态（2026-11-20 更新）
-
-### 10.1 上游已恢复维护
-
-原作者仓库 `huami1314/DYYY` 在停滞很久后，**2026-11-20 恢复维护**：
-
-```
-4658034  refactor: 适配抖音 41.2.0，重构并升级至 3.0
-3e6993c  fix: 评论区毛玻璃、隐藏头像、长按倍速，新增摇一摇导出视图树（3.0.1）
-```
-
-上游当前状态：**55 个文件 / 5 个 .xm / 总 hook 约 282 / 适配抖音 41.2.0**。
-
-### 10.2 两边对比
-
-| 维度 | 上游 3.0.1 | 本仓库 #120 |
+| # | 纪律 | 出处 |
 |---|---|---|
-| 抖音版本 | **41.2.0** | 41.1.0 |
-| 文件数 | 55 | 143 |
-| `.xm` 文件 | 5 | 19（含 9 个 `DYYYHooks*.xm` 拆分件） |
-| 总 hook | ≈ 282 | **339** |
-| `DYYY.xm` 行数 | 9,238 | 10,466 |
-| 架构策略 | **数据层优先**（过滤 model / 改数据源） | **视图层深挖**（hook 布局 / 几何 / 渲染） |
-| 全屏（详情页撑满 / 表高拦截 / 文字避让） | ❌ 没有（只有底栏透明 + 按钮隐藏） | ✅ 完整 |
-| 诊断子系统 | ⚠ 仅「摇一摇导出视图树」 | ✅ DYYYDiag 21 文件（诊断包 / 类 dump / 截图 / 音频 / 扳手浮窗） |
-| 头像保存（他人主页） | ❌ | ✅ 自建长按手势 + 统一下载 |
-| 保存去水印（playURL 优先） | ❌ | ✅ |
-| 评论毛玻璃 | ✅ | ✅ |
-| 抗改版能力 | **强**（改得少，数据层不易碎） | 弱（视图 hook 每次大版本都要重调） |
-
-### 10.3 关键战略差异（决定两边能否合并）
-
-上游的解法是「**把 UI 逻辑下沉到数据层**」——不藏视图，而是让数据源不产出该栏。
-
-```
-数据层能做：隐藏某栏 / 过滤内容 / 改文案数值     → 抗改版强
-数据层做不了：全屏（必须改视图几何）             → 所以上游没有全屏
-              诊断包（本就是看视图的工具）        → 所以上游只有摇一摇视图树
-```
-
-**结论：两边是互补关系，不是替代关系。**
-
-### 10.4 观察期策略（当前决定：观察，不追不平）
-
-```
-✗ 不追 41.2.0（追了就得重调全屏，而全屏正是上游做不了的那块）
-✗ 不合并上游代码（数据层 hook 与视图层 hook 会在同类上打架）
-
-✓ 记录上游每个 Release 的功能变化，重点看它能否摸到全屏
-✓ 把全屏 / 诊断 / 保存增强 整理成可独立挂载的补丁集
-✓ 借鉴上游「从数据源过滤」的思路改造本仓库里仍然靠「藏视图」实现的开关
-```
-
-**丢弃条件**：只有在「上游做出了全屏」或「本仓库不再需要全屏与诊断」时才成立。
+| **1** | **改代码前必须等明确发话**（「动手」「改」）。用户只反馈现象时，只做分析，不动文件 | 用户多次强调 |
+| **2** | **改完只做自检并报告，停下等「推」**。分析、验证、导包都不等于推送授权 | 用户明确要求 |
+| **3** | **不装工具、不改环境**（含 pip install）。先说明用途，等点头 | 用户原话「让你装了吗」 |
+| **4** | **代码/注释/文档里不出现其他插件名**，统一写「测试对象」「行为对照」 | 项目约定 |
+| **5** | **提到设置项时，只用 DYYY 设置里能搜到的名字**，不许拿代码 key 当名字问用户 | 用户原话「讲人话」 |
+| **6** | **不要猜**。不确定就去读代码、查诊断包、量数据 | 用户原话「不懂就问 别猜」 |
+| **7** | **一次只推进一步**，不要一次铺开整条流程 | USER.md 里的偏好 |
 
 ---
 
-## 11. 关联资源（不在本仓库内）
+## 4. 两个设置入口，必须同时改
 
-> 这些文件体积大或含本机路径，**不进 git**。迁移机器时按本表重新准备，而不是复制仓库。
+**这是最高频的错误来源（PITFALLS §23）。**
 
-### 11.1 抖音砸壳二进制（兼容扫描的唯一输入）
+| 入口 | 文件 | 结构 |
+|---|---|---|
+| **抖音设置 → DYYY** | `Settings/DYYYSettings.xm` | 按分类数组构造 section，每项是 `@{@"identifier":..., @"title":..., @"cellType":...}` |
+| **双指长按 → 设置** | `Settings/DYYYSettingViewController.m` | `sectionTitles` 数组 9 项 + `settingSections` 9 个 `@[` 分组，**索引一一对应** |
+
+**新增一个设置项，至少要动两个文件 + 一处依赖表：**
+
+1. `DYYYSettings.xm` — 加条目（**注意属于哪个分组数组，分支也要写在同一组的循环里**，PITFALLS §29）
+2. `DYYYSettingViewController.m` — `itemWithTitle:key:type:` 加一行（**注意分组索引，插入会错位后面所有组**）
+3. `DYYYSettingsHelper.m` — `dependencies` / `conditionalDependencies` 里挂好联动
+
+**同一个 key 可能被多处读取，改之前全仓搜一遍：**
+
+```bash
+grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
+```
+
+---
+
+## 5. 编译期硬约束（改代码时必须守）
+
+| # | 规则 | 后果 |
+|---|---|---|
+| 1 | **`%new` 方法对编译器不可见**，同 `%hook` 块内调用要先写 `@interface Foo (CategoryName)` 声明 | `no visible @interface ... declares the selector` |
+| 2 | **`%new` 方法体内 `%orig` 无效** | `warnings being treated as errors` |
+| 3 | **`static` 函数不能写在 `%hook` 块内** | 编译报错 |
+| 4 | **同一个类的同一个方法不能开两个 `%hook` 块** | 打乱 logos 调用链 |
+| 5 | **`-Werror=implicit-function-declaration`** | 漏 `#import` 直接编译失败 |
+| 6 | **`static` 函数不能被别的文件 `extern` 引用** | 链接失败 |
+| 7 | **`@property` 自动合成 ivar，不要手写同名 ivar** | duplicate ivar；手写 getter/setter 时要补 `@synthesize` |
+
+---
+
+## 6. 版本与提交对应（近期）
+
+| 构建 | commit | 内容 | 结果 |
+|---|---|---|---|
+| #482 | `0e937f1` | 目录归置完成后的稳定点 | ✅ |
+| #483–#490 | — | 底栏玻璃功能（**已全部回滚**） | — |
+| #491–#492 | — | 顶栏透明度改动（**已回滚**） | — |
+| **#493** | **`b51cf09`** | **回滚 12 个提交，代码 = #482，仅补文档** | ✅ **当前** |
+
+**回滚方式**：`git revert --no-commit <由新到旧>` + `git diff 0e937f1` 验证为空（PITFALLS §34）。
+
+---
+
+## 7. 当前状态：做了什么、没做什么
+
+### 已完成且验证过
+
+| 功能 | 说明 |
+|---|---|
+| **诊断系统** | 扳手浮窗一键导包：视图树（真实类名/frame/hidden/alpha）、截图、崩溃记录、hook 健康度、兼容审计；可关闭分项排查做二分 |
+| **长按扳手复位** | 界面被灰蒙版盖住、只剩扳手能点时，长按 2 秒恢复，不必重启 |
+| **全屏整套重构** | 首页 / 详情 / 清屏 / 图文四类页面统一协调器，几何规则抽成可单测纯函数 |
+| **六种文字颜色模式** | 属地、进度条时间、弹幕三处各一套选择器；支持 `#RRGGBB` 与 `#AARRGGBB`；随机类每次刷新重新随机 |
+| **隐藏顶栏红点** | 定位到 `AWEHPTopTabItemBadgeContentView` |
+
+### 已知未完成 / 待办
+
+| 项 | 状态 |
+|---|---|
+| **底栏玻璃（仿 iOS 26）** | **已回滚作废**。当时的实现有致命缺陷：收起后按钮全部 `userInteractionEnabled=NO` 且坐标重合，底栏点不动 |
+| **全屏去上下黑雾** | 做出来又被回滚掉了。根因已知：`AWEGradientView` 宽>300 且高>60 的两层（顶部 111pt / 底部 280pt），**且抖音会反复把 hidden 设回 NO，必须 hook `setHidden:` 才能压住** |
+| **顶栏透明度** | 回到 #482 原实现（直接改容器 alpha）。**已知问题：容器变淡会连背景一起透出视频，看着像毛玻璃** |
+| **主页作品格子属地** | 数据链路已探明（4 个组件类的 `configBottomView:`，父类 `AWEWEUserWorkCellBaseComponent.data`），未实施 |
+| **拆分 DYYY.xm** | 主体仍然很大（约 1 万行） |
+
+---
+
+## 8. 诊断包怎么读
+
+**路径**：`C:\Users\Administrator\Desktop\DYDebug-*.zip`
+**解压到**：`F:\AIwendang\.dyyy_compat\p<HHMMSS>\`
+
+| 文件 | 内容 |
+|---|---|
+| `manifest.json` | 设备信息、**`buildCommit`（先确认是哪一版！）** |
+| `page/view-tree.txt` | 视图树：类名 / frame / bounds / hidden / alpha / vc / 约束数 |
+| `ui/screenshot.png` | 截图 —— **先看截图再下结论** |
+| `compat/hook-health.txt` | hook 健康度（生效数 vs 期望数） |
+| `probe/runtime.log` | 运行日志 |
+
+### 读包纪律
+
+1. **先看 `buildCommit`**，确认是不是当前版本（这次反复出错就是因为拿旧包当新包分析）
+2. **先看截图**，确定用户指的是哪一块
+3. **视图树按 hidden=0 过滤**，只看实际显示的层
+4. **`vc=` 字段能定位层级归属**（是详情页还是推荐页）
+5. **同名不同尺寸要分开看**：`AWEGradientView` 有 44×44（按钮，不能动）和 428×111/280（大面积，该隐藏）两种
+
+### 已知的读包陷阱
+
+| 陷阱 | 说明 |
+|---|---|
+| 视图树过滤掉了 `DYYYDiag` 前缀窗口 | 浮窗/蒙版问题在视图树里看不到 |
+| 根窗口是 `AWEMaskWindow` | 抖音自己的，正常现象，不是蒙版 bug |
+| **单靠截图亮度分析会误判** | 深色 UI 上看不出灰蒙版；要用 ASCII 亮度图定位具体是哪一块 |
+| **单帧视图树抓不到偶发问题** | 偶发模糊是因为抖音会反复把 `hidden` 设回 NO，导出那一刻可能恰好是隐藏成功的样子 |
+| 同名视图分散在多个页面 | 推荐页 / 详情页 / 直播页结构完全不同，不能混着看 |
+
+---
+
+## 9. 环境与工具
 
 | 项 | 值 |
 |---|---|
-| 路径 | `C:\Users\Administrator\Documents\deepseek-harness\default-workspace\ipa41\AwemeCore` |
-| 体积 | 1,051,394,160 字节（约 1.05 GB） |
-| 来源 | 抖音 41.1.0 IPA 的 `Payload/Aweme.app/Frameworks/AwemeCore.framework/AwemeCore` |
-| 加密状态 | 已脱壳（`cryptid=0`），类名明文，可直接 grep |
-| 用途 | `scripts/check_compat.sh` 与 `tools/objcdump.py` 的输入 |
-| 重建方法 | `unzip -j "抖音_41.1.0.ipa" "Payload/*.app/Frameworks/AwemeCore.framework/AwemeCore"` |
+| 工作目录 | `F:\AIwendang\DYYY` |
+| 诊断包解压目录 | `F:\AIwendang\.dyyy_compat\` |
+| 行为对照项目（只读参考） | `F:\AIwendang\.dyyy_compat\xhs\` |
+| 代理 | `http://127.0.0.1:7897` |
+| GitHub 仓库 | `https://github.com/Pomponpp/DYYY` |
+| Windows 陷阱 | **`CON` 是设备名**，`git push` 的凭据提示若被重定向到它会创建无法删除的伪文件。已加进 `.gitignore`；**必须显式 `git add <文件>`，不能用 `git add -A`** |
 
-> 当前实测设备跑的是 41.3.0，分析用索引在 `.dyyy_compat/idx.json`（137,681 个类）。
-> 两者版本不同，类名/方法存在性必须按 41.3 重新验证，不要直接套用 41.1 的结论。
+---
 
-### 11.2 抖音框架集合
+## 10. 本地能做的自检（CI 之前先跑一遍）
 
-| 项 | 值 |
+```bash
+# 括号 / 字符串配平
+python -c "
+# 见 tools/ 或直接手写一个扫描器
+"
+
+# Logos 块配平：每个 %hook 必须有 %end，%group 同理
+grep -c '^%hook ' Hooks/*.xm | awk -F: '{s+=$2} END{print \"hooks:\", s}'
+grep -c '^%end' Hooks/*.xm   | awk -F: '{s+=$2} END{print \"ends:\", s}'
+
+# shell 脚本语法
+bash -n .github/scripts/*.sh
+
+# 路径引用：新目录是否都已进 -I
+grep -n 'DYYY_CFLAGS' Makefile
+```
+
+**这些全部通过只代表"可能编译过"，不代表真的能过。最终看 CI。**
+
+---
+
+## 11. 给别人接手时最该先知道的五句话
+
+1. **本机不能编译**，任何改动都要推上去看 CI 结果
+2. **改代码前等发话，改完等「推」**，不许自作主张
+3. **两个设置入口必须同时改**，否则一半用户看不到新开关
+4. **读诊断包先看 `buildCommit` 和截图**，别拿旧包当新包分析
+5. **不确定就去查代码、量数据、问清楚**，不要连改几版试错 ——
+   这正是上一次把好功能改废的原因（PITFALLS §33）
+
+---
+
+## 12. 详细踩坑记录
+
+**`docs/PITFALLS.md`，35 条。**
+
+最该先读的：
+
+| # | 主题 |
 |---|---|
-| 路径 | `C:\Users\Administrator\Documents\deepseek-harness\default-workspace\fw\` |
-| 体积 | 约 1.1 GB |
-| 内容 | `AWEExtensionsFramework` / `AWESearchFramework` / `AwemeCore` / `ByteRtsEngineKit` / `EffectSDKFramework` / `OmniStream` / `RTCLive` / `RTCLiveNICOExtension` / `RTCLiveScreenCapturer` / `AudioXAAC` |
-| 用途 | 目标类不在 `AwemeCore` 里时，到这些 Framework 二次查找 |
-| 重建方法 | 从 IPA 的 `Frameworks/` 目录整包解出 |
-
-### 11.3 其他历史资源
-
-| 资源 | 位置 | 说明 |
-|---|---|---|
-| 旧工作副本（含 `.git` 历史） | `...\default-workspace\DYYY_src\` | 内容与远程一致，可删 |
-| 上图 / 发布脚本 | `...\default-workspace\publish.sh` `push.sh` `push_v115.sh` | 历史机制证据，凭证已失效 |
-
-> 上述路径仅作记录，本仓库不引用、不依赖它们。
+| **23** | 改设置项前必须全仓搜 key：项目有两个设置入口 |
+| **24** | 同一功能两套实现并存 |
+| **25** | 声明了但没实现的方法：点了就崩 |
+| **28** | 目录归置后 CI 完全不触发（`on.push.paths` + `build-relevance.sh`） |
+| **29** | 设置项条目和它的 `cellTappedBlock` 必须同组 |
+| **33** | **改别人的工作代码前，先把整条链路读完再动手** |
+| **34** | **回滚用 revert 不用 reset** |
+| **35** | **大型新功能先出最小可验证版本** |

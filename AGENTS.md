@@ -1,9 +1,12 @@
 # DYYY AI Agent 提示文档
 
-本项目是基于 Theos/Logos 的抖音 UI 调整 Tweak。当前仓库 README 标注仅适配 **抖音 41.1.0**（只适配最新版，旧版本不做适配）；回答需求时请以仓库现状为准，不要沿用旧版本描述。
+本项目是基于 Theos/Logos 的抖音 UI 调整 Tweak。当前仓库 README 标注仅适配 **抖音 41.3.0**（只适配最新版，旧版本不做适配）；回答需求时请以仓库现状为准，不要沿用旧版本描述。
 
 ## 工程关键点
-- **Hook 入口**：`DYYY.xm` 负责 Feed、浮窗、全局透明度与 Tab Bar 高度等通用 Hook；`DYYYSettings.xm` 负责抖音设置页相关 Hook（`AWESettingBaseViewController`、`AWELeftSideBarWeatherLabel` 等）并构造 DYYY 自定义设置。
+- **源码已按功能归入子目录**（`Core/` `Features/` `UI/` `Settings/` `Hooks/` `Diagnostics/`），
+  根目录只保留 5 个共享头文件。`#import "DYYYUtils.h"` 靠 Makefile 的 `-I` 生效，
+  **新增含头文件的目录必须同步往 `DYYY_CFLAGS` 补 `-I`**，否则报 `'XXX.h' file not found`。
+- **Hook 入口**：`Hooks/DYYY.xm` 负责 Feed、浮窗、全局透明度与 Tab Bar 高度等通用 Hook；`Settings/DYYYSettings.xm` 负责抖音设置页相关 Hook（`AWESettingBaseViewController`、`AWELeftSideBarWeatherLabel` 等）并构造 DYYY 自定义设置。
 - **业务核心**：`DYYYManager` 统一处理媒体下载、批量任务、Live Photo/GIF/WebP 转换及保存流程，内部维护 `NSOperationQueue` 与下载任务/回调映射；`DYYYSettingsHelper` 管理设置依赖、入口查找、用户协议弹窗；`DYYYUtils` 处理 IP 属地、颜色、窗口查找、缓存路径等可复用逻辑。
 - **新增功能**：`DYYYLoginBypassManager` / `DYYYLoginBypassHooks.xm` / `DYYYLoginRepairHooks` 管理登录兼容；`DYYYPrivacyRecordUploadGuard` / `DYYYPrivacyHooks.xm` 拦截访客与作品浏览记录。
 - **新增界面与显示**：`DYYYFeatureUI` / `DYYYFeatureHooks.xm` 处理应用下载引流和直播伴侣提示；`DYYYHideMessageAndMinePageHooks` 处理消息与我的页隐藏；`DYYYExactInteractionCountHooks` 显示完整互动数；`DYYYRuntimeHookInstaller` 校验运行时 Hook 签名。
@@ -14,34 +17,62 @@
 - **模型/数据**：`CityManager` 负责本地城市映射与 GeoNames 查询；GeoNames 结果缓存逻辑在 `DYYYUtils`；`DYYYConstants.h`、`DYYYSettingsHelper` 中定义的 Key 控制远程 ABTest、依赖关系与通知。
 - **AwemeHeaders**：项目依赖的抖音私有类、Category 声明、宏定义都集中在 `AwemeHeaders.h` 中，供整个 tweak 引入。
 
-## 类路径速查（按 UI/功能分组）
-- **入口 Hook / 控制器**
-  - `DYYY.xm`、`DYYYSettings.xm`：全局 Hook、设置页 Hook。
-  - `DYYYSettingViewController.(h/m)`：自定义设置主界面。
-  - `DYYYSettingsHelper.(h/m)`：设置项依赖、入口、协议弹窗。
-- **业务/下载**
-  - `DYYYManager.(h/m)`：下载、合成、任务管理、授权。
-  - `DYYYDownloadScheduler.(h/m)`：下载并发限制、等待队列与取消调度。
-  - `CityManager.(h/m)`：城市映射与 GeoNames 查询。
-  - `AWMSafeDispatchTimer.(h/m)`：安全延时定时器。
-- **通用工具/常量**
-  - `DYYYUtils.(h/m)`：窗口/颜色/路径等工具。
-  - `DYYYConstants.h`：Keys、URL、通知名。
-- **设置页复用 UI（按交互类型）**
-  - 列表/选择：`DYYYKeywordListView.(h/m)`、`DYYYOptionsSelectionView.(h/m)`、`DYYYFilterSettingsView.(h/m)`。
-  - 输入/图标配置：`DYYYCustomInputView.(h/m)`、`DYYYIconOptionsDialogView.(h/m)`、`DYYYImagePickerDelegate.(h/m)`、`DYYYBackupPickerDelegate.(h/m)`。
-  - 弹窗/提示：`DYYYBottomAlertView.(h/m)`、`DYYYConfirmCloseView.(h/m)`、`DYYYAboutDialogView.(h/m)`、`DYYYToast.(h/m)`。
-- **浮窗与快捷操作**
-  - 显示协调：`DYYYFloatingButtonCoordinator.(h/m)`，根据实际选中页面、评论、纯净模式与前后台状态统一管理两个悬浮按钮。
-  - 漂浮按钮：`DYYYFloatSpeedButton.(h/m)`、`DYYYFloatClearButton.(h/xm)`。
-  - 长按/面板：`DYYYLongPressPanel.xm`、`DYYYBottomAlertView.(h/m)`（复用提示）。
-- **辅助代理**
-  - `DYYYImagePickerDelegate.(h/m)`、`DYYYBackupPickerDelegate.(h/m)`：统一封装系统 Picker 逻辑。
-  - `DYYYCustomInputView.(h/m)`：文本输入。
-- **ABTest / 远程配置**
-  - `DYYYABTestHook.(h/xm)`：抖音 ABTest 注入。
+## 类路径速查（按目录分组，路径即真实位置）
 
-(按上述分组定位 `.h/.m/.xm` 文件，可快速找到对应 UI 或业务类。若新增类，请将文件放入同类路径并在这里补充。)
+> 源码已按功能归入子目录。改文件前先按下表确认路径，
+> 不要在根目录找 `.m` / `.xm` —— 根目录只剩 5 个共享头文件。
+
+### Core/（7 个，无状态工具层 + 业务编排）
+- `Core/DYYYManager.(h/m)`：下载、合成、任务管理、授权
+- `Core/DYYYUtils.(h/m)`：窗口/颜色/路径/属地等工具
+- `Core/DYYYConfigCache.(h/m)`：配置缓存
+- `Core/DYYYDownloadScheduler.(h/m)`：下载并发限制、等待队列与取消调度
+- `Core/AWMSafeDispatchTimer.(h/m)`：安全延时定时器
+- `Core/CityManager.(h/m)`：城市映射与 GeoNames 查询
+- `Core/DYYYClassRegistry.(h/m)`：运行时类检查 + hook 健康度
+
+### Features/（16 个，功能协调器，按主题再分）
+- `Features/Fullscreen/DYYYFullscreenCoordinator.(h/m)`：全屏协调
+- `Features/Fullscreen/DYYYFullscreenGeometry.(h/m)`：可独立验证的纯几何计算
+- `Features/Fullscreen/DYYYHooksFullscreen.xm`：全屏相关 hook
+- `Features/Comment/`：评论毛玻璃、评论播放协调、行高策略、详情行策略
+- `Features/Privacy/`：隐私记录上传拦截
+- `Features/Login/`：登录兼容与修复
+- `Features/Hide/`：消息页 / 我的页隐藏、完整互动数
+- `Features/Runtime/DYYYRuntimeHookInstaller.(h/m)`：运行时 hook 签名校验
+
+### Settings/（6 个，两套设置页）
+- `Settings/DYYYSettings.xm`：抖音设置页 hook + 分类构造
+- `Settings/DYYYSettingViewController.(h/m)`：双指长按设置主界面
+- `Settings/DYYYSettingsHelper.(h/m)`：设置项依赖、入口、协议弹窗
+
+### Hooks/（11 个，Logos 入口）
+- `Hooks/DYYY.xm`：主体（Feed、浮窗、全局透明度、Tab Bar 高度等）
+- `Hooks/DYYYHooksFeed.xm`：Feed / 顶栏相关
+- 其余按功能拆分
+
+### UI/（13 个，自定义视图）
+- `UI/DYYYFloatClearButton.(h/xm)`、`UI/DYYYBottomAlertView.(h/m)` 等
+
+### Diagnostics/（5 个，诊断子系统）
+- Core / Capture / Export / Compat / Overlay 五组
+
+### 根目录（只保留 5 个共享头文件）
+- `AwemeHeaders.h`：抖音私有类 / Category / 宏，全项目共用
+- `DYYYConstants.h`：Keys、URL、通知名
+- `DYYYShared.h` / `DYYYTargets.h` / `_header_categories.h`
+
+### UI/ 与 Hooks/ 补充（按交互类型）
+- **设置页复用 UI**（均在 `UI/`）
+  - 列表/选择：`DYYYKeywordListView`、`DYYYOptionsSelectionView`、`DYYYFilterSettingsView`
+  - 输入/图标配置：`DYYYCustomInputView`、`DYYYIconOptionsDialogView`、`DYYYImagePickerDelegate`、`DYYYBackupPickerDelegate`
+  - 弹窗/提示：`DYYYBottomAlertView`、`DYYYConfirmCloseView`、`DYYYAboutDialogView`、`DYYYToast`
+- **浮窗与快捷操作**
+  - 显示协调：`DYYYFloatingButtonCoordinator`（按选中页面、评论、纯净模式、前后台统一管理两个悬浮按钮）
+  - 漂浮按钮：`DYYYFloatSpeedButton`、`DYYYFloatClearButton`
+  - 长按/面板：`DYYYLongPressPanel`、`DYYYBottomAlertView`（复用提示）
+  - ABTest：`DYYYABTestHook`
+
 
 ## DYYYManager 与 DYYYUtils 职权边界（必须遵守）
 - **DYYYManager（业务编排层）**
@@ -113,7 +144,7 @@
 ## 常见工作流示例
 1. **新增抖音 UI Hook**
    - 在 `AwemeHeaders.h` 声明目标类/属性。
-   - 于 `DYYY.xm` 或 `DYYYSettings.xm` 新增 `%hook`，逻辑用 `NSUserDefaults` 开关控制。
+   - 于 `Hooks/DYYY.xm` 或 `Settings/DYYYSettings.xm` 新增 `%hook`，逻辑用 `NSUserDefaults` 开关控制。
    - 如果需要 UI，则在 `DYYY` 前缀视图中实现并在 Hook 内调用。
 2. **扩展设置开关**
    - 在 `DYYYSettingsHelper` 为依赖体系补充 key。
