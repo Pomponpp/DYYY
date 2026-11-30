@@ -384,7 +384,23 @@ static const CGFloat kDYYYDetailHeightTol = 0.5;
                 [NSStringFromClass(view.class) containsString:@"Background"] || (decoration && coversBar);
             if (background) {
                 UIView *skin = [bar respondsToSelector:@selector(skinContainerView)] ? [(AWENormalModeTabBar *)bar skinContainerView] : nil;
-                BOOL backgroundOnly = view != bar && (view == skin || [NSStringFromClass(view.class) containsString:@"Background"] || [view isKindOfClass:[UIImageView class]]);
+                // 裸 UIView 容器也要认：诊断包实测底栏里有个 428×83 的 UIView
+                // 一直 hidden=0 alpha=1.0，里面的 AWENormalModeTabBarBlurView 虽然被隐藏了，
+                // 但这个容器本身还在画底色，所以底栏看着仍有背景。
+                // 只认「铺满底栏 + 不含任何 UIControl」的裸容器，避免误伤按钮区。
+                BOOL plainContainer = NO;
+                if ([view isMemberOfClass:[UIView class]] && coversBar) {
+                    BOOL hasControl = NO;
+                    for (UIView *child in view.subviews) {
+                        if ([child isKindOfClass:[UIControl class]]) {
+                            hasControl = YES;
+                            break;
+                        }
+                    }
+                    plainContainer = !hasControl && view.subviews.count <= 2;
+                }
+                BOOL backgroundOnly = view != bar && (view == skin || [NSStringFromClass(view.class) containsString:@"Background"] ||
+                                                     [view isKindOfClass:[UIImageView class]] || plainContainer);
                 if (![state.bottomBackgrounds objectForKey:view]) {
                     UIVisualEffect *effect = [view isKindOfClass:[UIVisualEffectView class]] ? ((UIVisualEffectView *)view).effect : nil;
                     NSMutableDictionary *saved = [@{@"color": view.backgroundColor ?: [NSNull null], @"opaque": @(view.opaque), @"effect": effect ?: [NSNull null]} mutableCopy];

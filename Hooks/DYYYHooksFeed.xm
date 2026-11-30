@@ -157,19 +157,13 @@
                              fillKey:@"DYYYTopGlassFill"
                         drivesTabBar:NO];
 }
+// 不再改写容器 alpha。
+//
+// 旧实现把「设置顶栏透明」的值直接套在这个容器上，背景跟着一起变淡，
+// 视频从顶栏后面透出来，全屏时就是上下那两片雾。
+// 容器必须保持 1.0，文字/图标的透明度由 applyTopBarTransparency 逐个子视图处理。
 - (void)setAlpha:(CGFloat)alpha {
-    NSString *transparentValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTopBarTransparent"];
-    if (transparentValue && transparentValue.length > 0) {
-        CGFloat alphaValue = [transparentValue floatValue];
-        if (alphaValue >= 0.0 && alphaValue <= 1.0) {
-            CGFloat finalAlpha = (alphaValue < 0.011) ? 0.011 : alphaValue;
-            %orig(finalAlpha);
-        } else {
-            %orig(1.0);
-        }
-    } else {
-        %orig(1.0);
-    }
+    %orig(alpha);
 }
 %end
 

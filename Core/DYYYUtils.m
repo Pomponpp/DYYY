@@ -2905,6 +2905,42 @@ UIViewController *findViewControllerOfClass(UIViewController *vc, Class targetCl
     return [DYYYUtils findViewControllerOfClass:targetClass inViewController:vc];
 }
 
+// 「设置顶栏透明」只作用于顶栏上的文字、图标和可点控件，不碰容器和背景。
+//
+// 旧实现把 topBar.alpha 直接设成目标值，等于让整条顶栏（含背景）一起变淡，
+// 视频从背景透出来，全屏时表现为上下两片挥之不去的雾。
+// 现在改成：容器始终 alpha = 1.0，只把文字/图标/控件逐层设成目标值。
+// 目标值为 0 就是完全消失（不再强行抬到 0.011）。
+static BOOL DYYYIsTopBarForegroundView(UIView *view) {
+    if (!view) return NO;
+    Class labelClass = [UILabel class];
+    Class imageClass = [UIImageView class];
+    Class controlClass = [UIControl class];
+    if ([view isKindOfClass:labelClass] || [view isKindOfClass:imageClass] || [view isKindOfClass:controlClass]) return YES;
+    return NO;
+}
+
+static BOOL DYYYIsTopBarBackgroundView(UIView *view) {
+    if (!view) return NO;
+    NSString *className = NSStringFromClass([view class]);
+    if ([className containsString:@"Background"]) return YES;
+    if ([className containsString:@"Blur"]) return YES;
+    if ([className containsString:@"Mask"] && ![view isKindOfClass:[UILabel class]]) return YES;
+    if ([view isKindOfClass:[UIVisualEffectView class]]) return YES;
+    return NO;
+}
+
+static void DYYYApplyTopBarForegroundAlpha(UIView *root, CGFloat alpha, NSUInteger depth) {
+    if (!root || depth > 6) return;
+    for (UIView *subview in root.subviews) {
+        if (DYYYIsTopBarBackgroundView(subview)) continue;
+        if (DYYYIsTopBarForegroundView(subview)) {
+            subview.alpha = alpha;
+        }
+        DYYYApplyTopBarForegroundAlpha(subview, alpha, depth + 1);
+    }
+}
+
 void applyTopBarTransparency(UIView *topBar) {
     if (!topBar)
         return;
@@ -2912,26 +2948,21 @@ void applyTopBarTransparency(UIView *topBar) {
         return;
     }
 
+    // 容器永远是 1.0：背景归全屏逻辑管，不归这个设置管。
+    topBar.alpha = 1.0;
+
     NSString *transparentValue = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYTopBarTransparent"];
-    if (transparentValue && transparentValue.length > 0) {
-        CGFloat alphaValue = [transparentValue floatValue];
-        if (alphaValue >= 0.0 && alphaValue <= 1.0) {
-            CGFloat finalAlpha = (alphaValue < 0.011) ? 0.011 : alphaValue;
-
-            UIColor *backgroundColor = topBar.backgroundColor;
-            if (backgroundColor) {
-                CGFloat r, g, b, a;
-                if ([backgroundColor getRed:&r green:&g blue:&b alpha:&a]) {
-                    topBar.backgroundColor = [UIColor colorWithRed:r green:g blue:b alpha:finalAlpha * a];
-                }
-            }
-
-            topBar.alpha = finalAlpha;
-            for (UIView *subview in topBar.subviews) {
-                subview.alpha = 1.0;
-            }
-        }
+    if (!transparentValue || transparentValue.length == 0) {
+        // 没设值就恢复成完全不透明，避免残留上次的淡出。
+        DYYYApplyTopBarForegroundAlpha(topBar, 1.0, 0);
+        return;
     }
+
+    CGFloat alphaValue = [transparentValue floatValue];
+    if (alphaValue < 0.0 || alphaValue > 1.0) return;
+
+    // 0 就是完全消失，不做下限抬升。
+    DYYYApplyTopBarForegroundAlpha(topBar, alphaValue, 0);
 }
 
 id DYYYJSONSafeObject(id obj) {

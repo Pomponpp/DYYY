@@ -7496,9 +7496,20 @@ static Class TagViewClass = nil;
         objc_setAssociatedObject(self, &kDYYYGlobalTransparencyBaseAlphaKey, @(alpha), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
+    // 详情页顶部导航栏里的 AWEElementStackView 是承载控件的容器，
+    // 不是文案，不该吃全局透明度 —— 否则整条导航栏（含背景）会被乘成 0.6，
+    // 视频从后面透出来，就是用户看到的那片雾。
+    BOOL insideNaviBar = NO;
+    for (UIView *ancestor = self.superview; ancestor; ancestor = ancestor.superview) {
+        if ([NSStringFromClass([ancestor class]) containsString:@"NaviBarContainer"]) {
+            insideNaviBar = YES;
+            break;
+        }
+    }
+
     // 值守全局透明度
     CGFloat finalAlpha = alpha;
-    if (!isApplyingGlobal && self.tag != DYYY_IGNORE_GLOBAL_ALPHA_TAG && gGlobalTransparency != kInvalidAlpha) {
+    if (!isApplyingGlobal && !insideNaviBar && self.tag != DYYY_IGNORE_GLOBAL_ALPHA_TAG && gGlobalTransparency != kInvalidAlpha) {
         CGFloat clampedAlpha = MIN(MAX(alpha, 0.0), 1.0);
         finalAlpha = clampedAlpha * gGlobalTransparency;
     }
