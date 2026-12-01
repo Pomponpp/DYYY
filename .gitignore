@@ -12,3 +12,7 @@ CON
 
 # 一次性对照报告：本地保留用于后续对比，不入库
 compare.html
+
+# Python 字节码缓存（tools/*.py 运行时自动生成，可随时重建）
+__pycache__/
+*.pyc
