@@ -14,6 +14,7 @@
 #import <math.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <os/lock.h>
 #import <syslog.h>
 
 #import "AwemeHeaders.h"
@@ -8661,6 +8662,33 @@ static void findTargetViewInView(UIView *view) {
 
 %end
 
+// 前向声明：探针函数实体在下方（%group AutoPlay 之后），
+// 这里先声明供 AutoPlay 组内的调用计数使用。
+static void DYYYAutoPlayProbe(NSString *tag, NSString *payload);
+
+// 调用计数：验证 isAutoPlayOpen / getFeedIphoneAutoPlayState 到底有没有人调用。
+// 两个插件的实测结果都是"返回 YES 却不生效"，
+// 那么首先要排除的就是这两个方法根本没被调用。
+// 计数走 os_unfair_lock（项目统一用法），首次与每 50 次各记一条，避免刷屏。
+static os_unfair_lock gDYYYAutoPlayCountLock = OS_UNFAIR_LOCK_INIT;
+static int32_t gDYYYAutoPlayIsOpenCalls = 0;
+static int32_t gDYYYAutoPlayStateCalls = 0;
+
+static void DYYYAutoPlayCountCall(int32_t *counter, NSString *name) {
+    if (!counter) {
+        return;
+    }
+    os_unfair_lock_lock(&gDYYYAutoPlayCountLock);
+    int32_t n = (*counter) + 1;
+    *counter = n;
+    os_unfair_lock_unlock(&gDYYYAutoPlayCountLock);
+
+    if (n == 1 || n % 50 == 0) {
+        DYYYAutoPlayProbe([NSString stringWithFormat:@"callCount.%@", name],
+                          [NSString stringWithFormat:@"累计 %d 次", n]);
+    }
+}
+
 %group AutoPlay
 
 %hook AWEAwemeDetailTableViewController
@@ -8682,6 +8710,7 @@ static void findTargetViewInView(UIView *view) {
 %hook AWEFeedIPhoneAutoPlayManager
 
 - (BOOL)isAutoPlayOpen {
+    DYYYAutoPlayCountCall(&gDYYYAutoPlayIsOpenCalls, @"isAutoPlayOpen");
     return YES;
 }
 
@@ -8690,6 +8719,7 @@ static void findTargetViewInView(UIView *view) {
 %hook AWEFeedModuleService
 
 - (BOOL)getFeedIphoneAutoPlayState {
+    DYYYAutoPlayCountCall(&gDYYYAutoPlayStateCalls, @"moduleService.getFeedIphoneAutoPlayState");
     return YES;
 }
 %end
@@ -8697,6 +8727,7 @@ static void findTargetViewInView(UIView *view) {
 %hook AWEFeedIPhoneAutoPlayManager
 
 - (BOOL)getFeedIphoneAutoPlayState {
+    DYYYAutoPlayCountCall(&gDYYYAutoPlayStateCalls, @"manager.getFeedIphoneAutoPlayState");
     BOOL r = %orig;
     return YES;
 }
