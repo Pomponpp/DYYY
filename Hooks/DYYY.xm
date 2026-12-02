@@ -8790,6 +8790,116 @@ static void DYYYAutoPlayProbe(NSString *tag, NSString *payload) {
     });
 }
 
+// ============================================================
+// KMP 连播决策层：只读反射探测
+// ------------------------------------------------------------
+// 反汇编 41.3 AwemeCore 的事实：
+//   AWEFeedKMPAutoPlayComponent -handleCompletionNotification:
+//     取 AWEKMPFeedAutoPlayControlService 单例 → 问 isEnabled
+//     返回 NO 就直接 return（0xE7CF74 cbz w22）
+//     通过后再拿 [x20+0x10] 的状态位与 2 比较（0xE83A98）
+//
+// 这些 AWEKMP* 类都是 Kotlin 类，父类 AWEKMPBase，
+// 二进制里方法表为空（方法在 Kotlin 侧动态分发）。
+// 所以【不能】%hook 它们 —— 没有可 hook 的 selector，
+// 只能用运行时反射读：类在不在、方法有没有、单例给什么值。
+// 全程 respondsToSelector 守卫，拿不到就记录「拿不到」，不调用。
+// ============================================================
+
+static NSString *DYYYAutoPlayProbeClassMethods(Class cls, NSUInteger limit) {
+    if (!cls) {
+        return @"(类不存在)";
+    }
+    unsigned int count = 0;
+    Method *methods = class_copyMethodList(cls, &count);
+    if (!methods) {
+        return @"(方法表为空)";
+    }
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (unsigned int i = 0; i < count && names.count < limit; i++) {
+        [names addObject:NSStringFromSelector(method_getName(methods[i]))];
+    }
+    free(methods);
+    if (names.count == 0) {
+        return @"(方法表为空)";
+    }
+    return [names componentsJoinedByString:@","];
+}
+
+// 探测单个类的运行时形态：是否存在、实例方法数、类方法数
+static void DYYYAutoPlayProbeKMPClass(const char *name) {
+    if (!name) {
+        return;
+    }
+    NSString *className = [NSString stringWithUTF8String:name];
+    Class cls = objc_getClass(name);
+    if (!cls) {
+        DYYYAutoPlayProbe([NSString stringWithFormat:@"KMP.class[%@]", className],
+                          @"不存在");
+        return;
+    }
+    DYYYAutoPlayProbe([NSString stringWithFormat:@"KMP.class[%@]", className],
+                      [NSString stringWithFormat:@"存在 inst=%@ cls=%@",
+                                                 DYYYAutoPlayProbeClassMethods(cls, 12),
+                                                 DYYYAutoPlayProbeClassMethods(object_getClass(cls), 8)]);
+}
+
+// 读数 1：KMP 连播控制服务（决定 0xE7CF74 那个 cbz 的总闸）
+static void DYYYAutoPlayProbeKMPControlService(void) {
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+      DYYYAutoPlayProbeKMPClass("AWEKMPFeedAutoPlayControlService");
+      DYYYAutoPlayProbeKMPClass("AWEKMPFeedAutoPlayStillnessConfig");
+      DYYYAutoPlayProbeKMPClass("AWEKMPFeedAutoPlayDecider");
+      DYYYAutoPlayProbeKMPClass("AWEKMPFeedAutoPlayPageState");
+      DYYYAutoPlayProbeKMPClass("AWEKMPFeedAutoPlayBlocker");
+    });
+
+    Class serviceClass = objc_getClass("AWEKMPFeedAutoPlayControlService");
+    if (!serviceClass) {
+        DYYYAutoPlayProbe(@"KMP.controlService", @"类不存在，无法读数");
+        return;
+    }
+
+    // 单例：Kotlin 侧可能叫 shared / sharedInstance，逐个试
+    id service = nil;
+    NSString *viaSelector = nil;
+    NSArray<NSString *> *singletonSelectors = @[ @"shared", @"sharedInstance", @"companion" ];
+    for (NSString *selName in singletonSelectors) {
+        SEL sel = NSSelectorFromString(selName);
+        if (![serviceClass respondsToSelector:sel]) {
+            continue;
+        }
+        id value = ((id (*)(id, SEL))objc_msgSend)((id)serviceClass, sel);
+        if (value) {
+            service = value;
+            viaSelector = selName;
+            break;
+        }
+    }
+
+    if (!service) {
+        DYYYAutoPlayProbe(@"KMP.controlService",
+                          @"拿不到单例（shared/sharedInstance/companion 均无）");
+        return;
+    }
+
+    // isEnabled：0xE7CF60 那处调用，返回 NO 则连播直接终止
+    SEL enabledSel = NSSelectorFromString(@"isEnabled");
+    NSString *enabledText = @"(无 isEnabled)";
+    if ([service respondsToSelector:enabledSel]) {
+        BOOL enabled = ((BOOL (*)(id, SEL))objc_msgSend)(service, enabledSel);
+        enabledText = [NSString stringWithFormat:@"isEnabled=%d", enabled ? 1 : 0];
+    }
+
+    DYYYAutoPlayProbe(@"KMP.controlService",
+                      [NSString stringWithFormat:@"经 %@ 取得，%@，方法=%@",
+                                                 viaSelector ?: @"?",
+                                                 enabledText,
+                                                 DYYYAutoPlayProbeClassMethods(
+                                                     object_getClass(service), 16)]);
+}
+
 %group DYYYAutoPlayProbeGroup
 
 %hook AWEFeedIPhoneAutoPlayManager
@@ -8884,6 +8994,8 @@ static void DYYYAutoPlayProbe(NSString *tag, NSString *payload) {
 
 - (void)handleCompletionNotification:(id)notification {
     DYYYAutoPlayProbe(@"KMP.handleCompletionNotification", @"已触发");
+    // 断点 2：通知已到组件，先看 KMP 控制服务这一层的总体状态
+    DYYYAutoPlayProbeKMPControlService();
     %orig;
 }
 
