@@ -8900,6 +8900,89 @@ static void DYYYAutoPlayProbeKMPControlService(void) {
                                                      object_getClass(service), 16)]);
 }
 
+// ============================================================
+// 路线 A：追 isEnabled 的写入来源
+// ------------------------------------------------------------
+// 诊断包已证明 AWEKMPFeedAutoPlayControlService.shared.isEnabled = 0，
+// 而连播执行入口在 isEnabled 返回 NO 时直接 return（0xE7CF74 cbz）。
+//
+// 现在要回答的问题只有两个：
+//   ① 有人主动把它设成 0 —— 谁、什么时候、为什么
+//   ② 从来没人设过，默认就是 0 —— 那就是配置/初始化的问题
+//
+// 做法：替换 setter 记录调用栈，原值原样转发，不改变行为。
+// 类在 %ctor 执行时可能还没注册，所以延迟重试安装。
+// ============================================================
+
+static IMP gDYYYAutoPlayOriginalSetEnabled = NULL;
+
+static void DYYYAutoPlaySetEnabledHook(id self, SEL _cmd, BOOL enabled) {
+    // 调用栈开销大，放进惰性 block：节流命中时根本不会计算
+    DYYYAutoPlayProbeLazy([NSString stringWithFormat:@"KMP.setEnabled(%d)", enabled ? 1 : 0],
+                          0.5, ^NSString * {
+                            return [[NSThread callStackSymbols] componentsJoinedByString:@" <- "];
+                          });
+
+    if (gDYYYAutoPlayOriginalSetEnabled) {
+        ((void (*)(id, SEL, BOOL))gDYYYAutoPlayOriginalSetEnabled)(self, _cmd, enabled);
+    }
+}
+
+// 返回 YES 表示本次调用完成安装（含"已经装过"）
+static BOOL DYYYAutoPlayInstallSetEnabledHook(void) {
+    static BOOL installed = NO;
+    if (installed) {
+        return YES;
+    }
+
+    Class cls = objc_getClass("AWEKMPFeedAutoPlayControlService");
+    if (!cls) {
+        return NO;
+    }
+
+    // Kotlin 属性的 setter 名是 set + 属性名 + 参数标签，运行时已实测为
+    // setEnabledEnabled:（见诊断包的 isEnabled 方法清单）
+    SEL sel = NSSelectorFromString(@"setEnabledEnabled:");
+    Method method = class_getInstanceMethod(cls, sel);
+    if (!method) {
+        DYYYAutoPlayProbe(@"KMP.setEnabledHook", @"方法不存在，未安装");
+        installed = YES;
+        return YES;
+    }
+
+    gDYYYAutoPlayOriginalSetEnabled = method_getImplementation(method);
+    if (!gDYYYAutoPlayOriginalSetEnabled) {
+        DYYYAutoPlayProbe(@"KMP.setEnabledHook", @"拿不到原实现，未安装");
+        installed = YES;
+        return YES;
+    }
+
+    method_setImplementation(method, (IMP)DYYYAutoPlaySetEnabledHook);
+    installed = YES;
+
+    DYYYAutoPlayProbe(@"KMP.setEnabledHook",
+                      [NSString stringWithFormat:@"已安装 类型编码=%s",
+                                                 method_getTypeEncoding(method) ?: "?"]);
+    return YES;
+}
+
+// 递归 dispatch_after 重试：不依赖 dispatch_source，
+// 也不用静态定时器对象，1 秒一次、最多 60 次。
+static void DYYYAutoPlayScheduleSetEnabledHookRetry(NSInteger attempt) {
+    static const NSInteger kMaxAttempts = 60;
+    if (attempt >= kMaxAttempts) {
+        DYYYAutoPlayProbe(@"KMP.setEnabledHook", @"60 秒内未安装（类始终未注册）");
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{
+                     if (DYYYAutoPlayInstallSetEnabledHook()) {
+                         return;
+                     }
+                     DYYYAutoPlayScheduleSetEnabledHookRetry(attempt + 1);
+                   });
+}
+
 %group DYYYAutoPlayProbeGroup
 
 %hook AWEFeedIPhoneAutoPlayManager
@@ -8996,6 +9079,8 @@ static void DYYYAutoPlayProbeKMPControlService(void) {
     DYYYAutoPlayProbe(@"KMP.handleCompletionNotification", @"已触发");
     // 断点 2：通知已到组件，先看 KMP 控制服务这一层的总体状态
     DYYYAutoPlayProbeKMPControlService();
+    // 兜底：若启动期重试没装上，这里再试一次
+    DYYYAutoPlayInstallSetEnabledHook();
     %orig;
 }
 
@@ -10640,6 +10725,11 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
         // 自动播放诊断探针：只读不改，与上面的开关无关。
         // 开关即使被关掉也照样挂，才能在"为什么没生效"时拿到配置原文。
         %init(DYYYAutoPlayProbeGroup);
+        // 路线 A：追踪 isEnabled 的写入方。
+        // Kotlin 类在 %ctor 时可能尚未注册，先试一次，失败则按秒重试。
+        if (!DYYYAutoPlayInstallSetEnabledHook()) {
+            DYYYAutoPlayScheduleSetEnabledHookRetry(0);
+        }
         if (DYYYGetBool(@"DYYYForceDownloadEmotion") ||
             DYYYGetBool(@"DYYYForceDownloadCommentAudio") ||
             DYYYGetBool(@"DYYYForceDownloadCommentImage")) {
