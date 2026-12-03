@@ -59,7 +59,13 @@ jobs:
   build:
     needs: changes
     if: needs.changes.outputs.should_build == 'true'
-    runs-on: macos-latest
+    # 2026-12 起 macos-latest（arm64 池）连续多次 queued 15 分钟拿不到机器：
+    # steps=0、runner 为空、精确 15:00 被回收，且对照的最小 macOS job 同样卡住，
+    # 同账号下 ubuntu job 却 0.1 分钟正常。12 月 macOS 用量仅 4 分钟，
+    # 说明不是配额、也不是本项目配置问题，而是 arm64 免费池分配不到。
+    # 改用 macos-13（Intel 池，独立排队）：Intel 交叉编译 arm64 无影响，
+    # 产物仍是 arm64 dylib。待 arm64 池恢复后可改回 macos-latest。
+    runs-on: macos-13
     # DYYY.xm 是 21000+ 行主文件，改它就要整体重编。
     # 默认 15 分钟墙不够，被截断后 steps 记录不完整，报 cancelled。
     timeout-minutes: 35
@@ -76,8 +82,9 @@ jobs:
         with:
           path: ${{ github.workspace }}/theos
           # 命中现存缓存（11月4日 164MB theos，实测可用）。
-          # key = macOS-<sdks HEAD>——上游 sdks 更新才失效，频率低。
-          key: ${{ runner.os }}-0222fd5413cf4b9af096f37b4621afa2688572f7
+          # key 里必须带 runner.arch：theos 目录含架构相关的工具与 SDK 副本，
+          # macos-13(Intel/X64) 与 macos-latest(arm64) 共用同一 key 会互相污染。
+          key: ${{ runner.os }}-${{ runner.arch }}-0222fd5413cf4b9af096f37b4621afa2688572f7
 
       - name: Prepare Theos
         if: steps.cache.outputs.cache-hit != 'true'
