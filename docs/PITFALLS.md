@@ -722,3 +722,67 @@ git diff <目标 commit> --stat          # 应为空，证明回到目标状态
 4. 菜单最后做，它只是把已验证的项摆到界面上
 
 **一次改太多，出问题时无法定位是哪一部分导致的，回滚成本也成倍上升。**
+
+---
+
+## 36. 抖音 41.4 下架了「分享提示」整族 UI
+
+**现象**：升级到 41.4 后，「隐藏分享提示」开关点了没反应，但其他功能都正常，日志也没有 hook 报错。
+
+**根因**：抖音自己在 41.4 把这一族类删掉了，不是我们 hook 写错，也不是改名搬家。
+
+| 类 | 41.3 | 41.4 |
+|---|---|---|
+| `AWEPlayInteractionStrongifyShareContentView` | 61 个方法 | **删除** |
+| `AWEPlayInteractionStrongifyShareContentViewV3` | 32 个方法 | **删除** |
+| `AWEPlayInteractionStrongifyShareVideoToIMElement` | 111 个方法 | **删除** |
+| `AWEPlayInteractionStrongifyShareVideoToIMElementV3` | 28 个方法 | **删除** |
+| `AWEQuickShare*V3` 共 10 个类 | 有 | **删除** |
+| `AWEPlayInteractionStrongifyShareVideoToIMComponent` | 56 个方法 | 保留（只剩业务逻辑） |
+
+**如何确认是「删了」而不是「改名了」——方法指纹法：**
+
+拿原类独有的方法选择子，在目标版本全库搜，只要一个都没有，就是真删除：
+
+```
+initWithShareModels:shareViewType:awemeModel:                        → 41.4 无
+initWithShareModels:shareViewType:awemeModel:showIncentiveRedPack:  → 41.4 无
+updateWithShareModels:shareViewType:awemeModel:                     → 41.4 无
+setShowIncentiveRedPack:                                            → 41.4 无
+```
+
+**处理原则**：这类「目标被下架」的 hook **保留不动**最省事 ——
+`%hook` 一个不存在的类不会崩，只是不生效；删掉反而会丢掉旧版本上的功能。
+
+---
+
+## 37. 版本对比脚本必须能解析无参方法
+
+写自动化脚本核对我们 hook 的方法在新版本是否还存在时，容易踩这个坑：
+
+```python
+# 错误写法：只看带冒号的方法
+parts = re.findall(r'([A-Za-z_]\w*)\s*:\s*\(', sig)
+```
+
+**方法签名是以返回类型开头的**，例如 `- (void)layoutSubviews {`，
+去掉 `- ` 之后是 `(void)layoutSubviews`，开头是括号。上面那条正则匹配不到，
+于是所有无参方法（`layoutSubviews`、`didMoveToWindow`、`awakeFromNib` 这类）
+被**静默跳过**。
+
+**实测影响**：同一份代码，修之前只扫出 336 条 hook，修之后扫出 785 条 —— **漏了一半**。
+漏掉的那一半正好包含最常用的 `layoutSubviews` 系列，误判成「没有回归」的风险极高。
+
+**正确写法**：先剥掉返回类型再解析。
+
+```python
+body = re.sub(r'^\s*\([^)]*\)\s*', '', sig)      # 去掉 (void) / (BOOL) 等
+parts = re.findall(r'([A-Za-z_]\w*)\s*:\s*\(', body)
+if parts:
+    return ''.join(p + ':' for p in parts)
+m = re.match(r'([A-Za-z_]\w*)', body)
+return m.group(1) if m else None
+```
+
+**教训**：脚本报「无异常」时，先验证脚本本身的覆盖率，
+否则「没找到问题」可能只是「没找」。
