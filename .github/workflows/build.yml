@@ -60,12 +60,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.should_build == 'true'
     # 2026-12 起 macos-latest（arm64 池）连续多次 queued 15 分钟拿不到机器：
-    # steps=0、runner 为空、精确 15:00 被回收，且对照的最小 macOS job 同样卡住，
-    # 同账号下 ubuntu job 却 0.1 分钟正常。12 月 macOS 用量仅 4 分钟，
-    # 说明不是配额、也不是本项目配置问题，而是 arm64 免费池分配不到。
-    # 改用 macos-13（Intel 池，独立排队）：Intel 交叉编译 arm64 无影响，
-    # 产物仍是 arm64 dylib。待 arm64 池恢复后可改回 macos-latest。
-    runs-on: macos-13
+    # steps=0、runner 为空、精确 15:00 被回收。曾试 macos-13(Intel) 同样排队失败。
+    # 2026-12-04 改回 macos-latest 重试。
+    runs-on: macos-latest
     # DYYY.xm 是 21000+ 行主文件，改它就要整体重编。
     # 默认 15 分钟墙不够，被截断后 steps 记录不完整，报 cancelled。
     timeout-minutes: 35
