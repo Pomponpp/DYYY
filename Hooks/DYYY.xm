@@ -8667,8 +8667,15 @@ static void findTargetViewInView(UIView *view) {
 static void DYYYAutoPlayProbe(NSString *tag, NSString *payload);
 
 // 调用计数：验证 isAutoPlayOpen / getFeedIphoneAutoPlayState 到底有没有人调用。
-// 两个插件的实测结果都是"返回 YES 却不生效"，
-// 那么首先要排除的就是这两个方法根本没被调用。
+//
+// 已知事实（行为对照的第三方插件实测）：同样只 hook 这两个方法、同样硬编码
+// 返回 YES，在 41.3.0 上一样失效。两个插件钩点相同、返回值相同、结果相同，
+// 因此问题不在钩点选择，也不在是否调用 %orig。
+//
+// 既然写对了却不生效，首先要排除的就是这两个方法根本没人调用：
+//   反汇编 41.3 两条方法体都只有 b #0x1FE3145C → ldrb w0,[x0,#8]，
+//   纯粹读 ivar，没有任何副作用，如果调用方改走了别的入口，hook 等于空转。
+//
 // 计数走 os_unfair_lock（项目统一用法），首次与每 50 次各记一条，避免刷屏。
 static os_unfair_lock gDYYYAutoPlayCountLock = OS_UNFAIR_LOCK_INIT;
 static int32_t gDYYYAutoPlayIsOpenCalls = 0;
