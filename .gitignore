@@ -16,3 +16,6 @@ compare.html
 # Python 字节码缓存（tools/*.py 运行时自动生成，可随时重建）
 __pycache__/
 *.pyc
+
+# 本地插件分析工作目录（不参与构建，不入库）
+.analysis/
