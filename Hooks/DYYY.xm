@@ -9129,28 +9129,67 @@ static void DYYYAutoPlayScheduleSetEnabledHookRetry(NSInteger attempt) {
 
 %end
 
-// 配置的真正来源（反汇编 0x20DF2478 得出）：
-//   settingDic 先读自己的 ivar（偏移 0x18），为 nil 时才回落到
-//   +[AWEFeedABTestServiceObjc feedAutoPlayConfig]，
-//   而后者读的热更新 key 是 "feed_auto_play_config"（0x20DF2518）。
-// 也就是说：自动播放的配置走 ABTest 服务，但不经过 AWEABTestManager
-// —— DYYY 的「禁止下发配置」钩的是 AWEABTestManager，拦不到它。
-%hook AWEFeedABTestServiceObjc
+// 执行侧：首页连播真正"翻下一条"的地方。
+// ------------------------------------------------------------
+// 上游所有闸门（ABTest / shouldEnableKMP / shouldEnableFeedIPhone）
+// 在诊断包里都返回 1，KMP 完成通知也已送达，但视频就是不动。
+// 那么问题只可能在两处：要么执行入口压根没被调用，
+// 要么调用了但被内部某一层过滤挡回。
+//
+// 这个类的方法链就是完整判定过程，逐个读数即可定位：
+//   handleFeedAutoPlayNextNotification:  通知入口
+//   realFeedAutoPlayNextIfNeeded         执行总入口
+//   shouldAutoPlayNextWithSupplementFilter:  补位过滤
+//   playEnvironmentFilterWithPlaybackProgressCheck:  播放环境过滤
+//   autoPlayScrollToNext(ForOptimized)   真正滚动翻页
+//
+// 全部只读：%orig 放行、返回值原样透传。
+%hook AWEFeedAutoPlayController
 
-+ (NSDictionary *)feedAutoPlayConfig {
-    NSDictionary *dic = %orig;
-    DYYYAutoPlayProbeLazy(@"ABTest.feedAutoPlayConfig", 1.0, ^NSString * {
-      if (!dic) {
-          return @"(nil)";
-      }
-      return dic.count ? dic.description : @"(空字典)";
-    });
-    return dic;
+- (void)handleFeedAutoPlayNextNotification:(id)notification {
+    DYYYAutoPlayProbe(@"FeedAutoPlayController.handleNextNotification", @"已触发");
+    %orig;
 }
 
-+ (BOOL)feedAutoPlayKmp {
+- (void)handleFeedAutoPlayNextNewNoti:(id)notification {
+    DYYYAutoPlayProbe(@"FeedAutoPlayController.handleNextNewNoti", @"已触发");
+    %orig;
+}
+
+- (void)realFeedAutoPlayNextIfNeeded {
+    DYYYAutoPlayProbe(@"FeedAutoPlayController.realNextIfNeeded", @"已触发");
+    %orig;
+}
+
+- (BOOL)shouldAutoPlayNextWithSupplementFilter:(BOOL)filter {
     BOOL result = %orig;
-    DYYYAutoPlayProbe(@"ABTest.feedAutoPlayKmp",
+    DYYYAutoPlayProbe([NSString stringWithFormat:@"FeedAutoPlayController.shouldNext[filter=%d]",
+                                                 filter ? 1 : 0],
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+- (BOOL)playEnvironmentFilterWithPlaybackProgressCheck:(BOOL)check {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe([NSString stringWithFormat:@"FeedAutoPlayController.playEnv[check=%d]",
+                                                 check ? 1 : 0],
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+- (void)autoPLayScrollToNext {
+    DYYYAutoPlayProbe(@"FeedAutoPlayController.scrollToNext", @"已触发");
+    %orig;
+}
+
+- (void)autoPlayScrollToNextForOptimized {
+    DYYYAutoPlayProbe(@"FeedAutoPlayController.scrollToNextOptimized", @"已触发");
+    %orig;
+}
+
+- (BOOL)userInteractFilter {
+    BOOL result = %orig;
+    DYYYAutoPlayProbe(@"FeedAutoPlayController.userInteractFilter",
                       [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
     return result;
 }
@@ -9158,6 +9197,92 @@ static void DYYYAutoPlayScheduleSetEnabledHookRetry(NSInteger attempt) {
 %end
 
 %end
+
+// 配置来源：settingDic 为 nil 时才回落到 +feedAutoPlayConfig，
+// 后者读的热更新 key 是 "feed_auto_play_config"，不经过 AWEABTestManager。
+//
+// 41.4 变化：AWEFeedABTestServiceObjc 的方法表已清空（类还在，方法没了），
+// 直接 %hook 会让审计报钩子失效。改为运行时条件挂载：
+// 类存在且方法都在才挂，否则记一条跳过原因。
+//
+// 注意：这段必须在 %group 之外。Logos 的 %group 块只容纳 %hook/%end 与
+// 钩子方法，静态 C 函数写在里面会编译失败。
+// 用静态 C 函数而不是 imp_implementationWithBlock：
+// block 形式的 IMP 需要自己管生命周期，这里只在启动时挂一次、进程内不卸载，
+// 静态函数最直接，也不引入额外的 block 保留问题。
+static IMP gDYYYAutoPlayOrigABTestConfig = NULL;
+static IMP gDYYYAutoPlayOrigABTestKmp = NULL;
+
+static id DYYYAutoPlayABTestConfigHook(id self, SEL _cmd) {
+    id dic = gDYYYAutoPlayOrigABTestConfig
+                 ? ((id (*)(id, SEL))gDYYYAutoPlayOrigABTestConfig)(self, _cmd)
+                 : nil;
+    DYYYAutoPlayProbeLazy(@"ABTest.feedAutoPlayConfig", 1.0, ^NSString * {
+      if (!dic) {
+          return @"(nil)";
+      }
+      if (![dic isKindOfClass:[NSDictionary class]]) {
+          return [NSString stringWithFormat:@"(非字典) %@", NSStringFromClass([dic class])];
+      }
+      return [(NSDictionary *)dic count] ? [(NSDictionary *)dic description] : @"(空字典)";
+    });
+    return dic;
+}
+
+static BOOL DYYYAutoPlayABTestKmpHook(id self, SEL _cmd) {
+    BOOL result = gDYYYAutoPlayOrigABTestKmp
+                      ? ((BOOL (*)(id, SEL))gDYYYAutoPlayOrigABTestKmp)(self, _cmd)
+                      : NO;
+    DYYYAutoPlayProbe(@"ABTest.feedAutoPlayKmp",
+                      [NSString stringWithFormat:@"ret=%d", result ? 1 : 0]);
+    return result;
+}
+
+static void DYYYAutoPlayInstallABTestProbes(void) {
+    static BOOL installed = NO;
+    if (installed) {
+        return;
+    }
+
+    Class cls = objc_getClass("AWEFeedABTestServiceObjc");
+    if (!cls) {
+        installed = YES;
+        DYYYAutoPlayProbe(@"ABTest.install", @"跳过：类不存在");
+        return;
+    }
+
+    SEL configSel = NSSelectorFromString(@"feedAutoPlayConfig");
+    SEL kmpSel = NSSelectorFromString(@"feedAutoPlayKmp");
+    Method configMethod = class_getClassMethod(cls, configSel);
+    Method kmpMethod = class_getClassMethod(cls, kmpSel);
+
+    if (!configMethod && !kmpMethod) {
+        installed = YES;
+        DYYYAutoPlayProbe(@"ABTest.install",
+                          @"跳过：feedAutoPlayConfig / feedAutoPlayKmp 均不存在（41.4 已清空）");
+        return;
+    }
+
+    if (configMethod) {
+        gDYYYAutoPlayOrigABTestConfig = method_getImplementation(configMethod);
+        if (gDYYYAutoPlayOrigABTestConfig) {
+            method_setImplementation(configMethod, (IMP)DYYYAutoPlayABTestConfigHook);
+        }
+    }
+
+    if (kmpMethod) {
+        gDYYYAutoPlayOrigABTestKmp = method_getImplementation(kmpMethod);
+        if (gDYYYAutoPlayOrigABTestKmp) {
+            method_setImplementation(kmpMethod, (IMP)DYYYAutoPlayABTestKmpHook);
+        }
+    }
+
+    installed = YES;
+    DYYYAutoPlayProbe(@"ABTest.install",
+                      [NSString stringWithFormat:@"已安装 config=%d kmp=%d",
+                                                 gDYYYAutoPlayOrigABTestConfig ? 1 : 0,
+                                                 gDYYYAutoPlayOrigABTestKmp ? 1 : 0]);
+}
 
 %group DYYYIMMenuLegacyGroup
 %hook AWEIMCustomMenuComponent
@@ -10768,6 +10893,9 @@ static void DYYYHideFamiliarStoryAvatar(AWEFamiliarNavView *nav) {
         if (!DYYYAutoPlayInstallSetEnabledHook()) {
             DYYYAutoPlayScheduleSetEnabledHookRetry(0);
         }
+        // 配置来源探针：41.4 下 AWEFeedABTestServiceObjc 方法表已清空，
+        // 走运行时条件挂载，类或方法缺失时只记一条跳过原因。
+        DYYYAutoPlayInstallABTestProbes();
         if (DYYYGetBool(@"DYYYForceDownloadEmotion") ||
             DYYYGetBool(@"DYYYForceDownloadCommentAudio") ||
             DYYYGetBool(@"DYYYForceDownloadCommentImage")) {
