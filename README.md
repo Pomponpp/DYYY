@@ -4,12 +4,12 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-iOS%2014.0%2B-black?style=flat&labelColor=black" />
-  <img src="https://img.shields.io/badge/App-%E6%8A%96%E9%9F%B3%2041.3.0-black?style=flat&labelColor=black" />
+  <img src="https://img.shields.io/badge/App-%E6%8A%96%E9%9F%B3%2041.4.0-black?style=flat&labelColor=black" />
 </p>
 
 # DYYY
 
-适用于调整抖音 UI 的 Tweak，仅适配 **抖音 41.3.0**，不做旧版维护。  
+适用于调整抖音 UI 的 Tweak，仅适配 **抖音 41.4.0**，不做旧版维护。  
 > 仅供学习交流，禁止用于任何商业用途，请在下载后 24 小时内自行删除。
 
 本地 UI 修订在抖音 40.7.0 上的局部回归结果、构建命令及限制见 [布局回归记录](tests/README.md)。

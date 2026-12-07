@@ -24,19 +24,27 @@
 | 1 | **时间线录制** | 100ms 采样互动层高度 / 进度条 y / 表高 / 底栏位置，抓「拖动瞬间」的变化。当前无活跃拖动类 bug，做了用不上 |
 | 2 | **标签过滤导出** | 导出前选关注标签，日志从 990 行缩到几十行。当前分步排查开关已能二分定位，价值下降 |
 | 3 | **拆分巨石 `DYYY.xm`** | 已拆出 9 个 `DYYYHooks*.xm`，主体仍然很大 |
-| 4 | **顶栏红点枚举值验证** | 已实现，但 `dotSceneStyle` 枚举语义未逆向确认，需真机看日志 |
-| 5 | **证书 / 注入检测绕过** | 见下方详述 |
+| 4 | **「隐藏分享提示」在 41.4 失效** | 抖音 41.4 删除了 `AWEPlayInteractionStrongifyShareContentView` 整族 UI。开关点了没反应，不崩。待观察是否有替代类 |
+| 5 | **自动播放** | 归自动播放专项会话推进，本表不重复记 |
+| 6 | **证书 / 注入检测绕过** | 见下方详述 |
 
-### 4 · 顶栏红点枚举值验证
+### 4 · 「隐藏分享提示」在 41.4 失效
 
-「隐藏顶栏红点」已实现（hook `AWEFeedTopBarContainer` 的 `setDotSceneStyle:` 强制 0 +
-`getCurrentDotSceneStyle` 返回 0），但 `dotSceneStyle` 的枚举取值语义没有逆向确认——
-**0 是否等于「无红点」需真机验证**。
+抖音 41.4 把整族分享提示 UI 删掉了，不是改名：
 
-日志会打出原始值：`[DYYY][topbar-badge] setDotSceneStyle 原始值=N → 强制 0`。
-若红点仍显示，说明 0 不是「无红点」，需按实际值调整。
+| 类 | 41.3 | 41.4 |
+|---|---|---|
+| `AWEPlayInteractionStrongifyShareContentView` | 61 个方法 | 删除 |
+| `...ShareContentViewV3` / `...ShareVideoToIMElement(V3)` | 有 | 删除 |
+| `AWEQuickShare*V3` 共 10 个类 | 有 | 删除 |
 
-### 5 · 证书 / 注入检测绕过
+用方法指纹法确认过（原类独有的 `initWithShareModels:shareViewType:awemeModel:` 等
+在 41.4 全库都搜不到）。
+
+**当前处理：hook 保留不动**，`%hook` 不存在的类不会崩，只是不生效。
+以后若在 41.4 找到替代类再重新挂。
+
+### 6 · 证书 / 注入检测绕过
 
 **现象**：用证书重签的抖音会提示「版本太旧」，无法登录。TrollStore 装官方包不受影响。
 

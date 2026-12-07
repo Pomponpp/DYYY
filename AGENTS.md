@@ -10,7 +10,6 @@
 |---|---|---|
 | `F:\AIwendang\DYYY` | **项目源码**（git 仓库） | ✅ |
 | `F:\AIwendang\DYYY项目源文件\` | **所有离线分析产物**（索引/脚本/报告/样本） | ❌ 不是 git 仓库 |
-| `F:\AIwendang\.dsh-diag\` | DSH 自身诊断，**不要动** | ❌ |
 
 `DYYY项目源文件\` 内部结构：
 
