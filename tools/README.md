@@ -12,9 +12,30 @@
 解析 Mach-O 的 `__objc_classlist` / `class_ro_t` / `method_list_t`，
 建双向索引：类名 → 全部方法+属性，selector → 宿主类列表。
 
-**本目录不内置解析器**：分析用的脚本按需现写，不随仓库分发。
-需要时按下面「实现要点」自己起一个（Python 或 Node 都行），
-或者直接问 AI 助手要（当前分析用的是 Python 版，放在仓库外的分析目录里）。
+**解析器已内置：`tools/objcdump.py`**（Python 版，无需 Node）。
+
+```bash
+# 建立完整索引（类 → 方法/属性，selector → 宿主类）
+python tools/objcdump.py <AwemeCore路径> --index out.json
+
+# 查单个类
+python tools/objcdump.py <AwemeCore路径> --class AWEFeedAutoPlayController
+
+# 按关键字搜类名（版本改名后找继任类）
+python tools/objcdump.py <AwemeCore路径> --grep AutoPlay
+```
+
+**兼容两种指针编码**：
+
+| 版本 | 指针形式 | 处理 |
+|---|---|---|
+| 41.0 及更早 | 绝对地址 | 直接读 |
+| 41.3+ | chained fixups（`LC_DYLD_CHAINED_FIXUPS`） | 解 bind 标志 + 目标偏移后还原 vmaddr |
+
+41.4 实测：122,957 个类 / 812,228 个 selector。
+
+**注意**：需要**已脱壳**的二进制（`LC_ENCRYPTION_INFO_64` 的 `cryptid == 0`）。
+App Store 加壳版解不出类信息。
 
 ### 需要建立的能力
 

@@ -786,3 +786,63 @@ return m.group(1) if m else None
 
 **教训**：脚本报「无异常」时，先验证脚本本身的覆盖率，
 否则「没找到问题」可能只是「没找」。
+
+---
+
+## 38. 41.4 起指针改 chained fixups，静态解析器直接读会得到 0 个类
+
+**现象**：`tools/objcdump.py` 在 41.3 之前一切正常，换到 41.4 的 AwemeCore 后
+**解析出 0 个类**，且不报错——脚本安静地返回空结果。
+
+**根因**：41.4 的 AwemeCore 启用了 `LC_DYLD_CHAINED_FIXUPS`（`pointer_format=6`，
+即 `ARM64E_OFFSET`）。`class_ro_t` 里的 `name`、`superclass`、`cache`、`baseMethods`
+等指针字段不再存绝对地址，而是「bind 标志 + 目标偏移 + 链 next」的编码值。
+
+直接 `struct.unpack('<Q', ...)` 读出来是这样：
+
+```
+0x9000002f62510b        ← 不是地址，拿去查字符串必然是空
+```
+
+**注意**：`__objc_classlist` 里的 class 指针**仍是普通绝对指针**（`0x100000000` 基址），
+所以第一层能读通，坏在第二层 `class_ro_t`。这个「部分正常」会让人误判成布局算错。
+
+**正确做法（`tools/objcdump.py` 已实现）**
+
+```python
+def u64(self, addr):
+    raw = self.raw64(addr)
+    if raw == 0:
+        return 0
+    # 普通绝对指针：低位落在某个段内
+    if raw < 0x80000000000 and self.foff(raw) is not None:
+        return raw
+    # chained fixups：bind 位表示外部符号，返回 0
+    if (raw >> 62) & 1 or (raw >> 63) & 1:
+        return 0
+    # rebase：按 ARM64E(43位) / PTR64(36位) / 32位 三档掩码试
+    for mask in (0x7ffffffffff, 0xfffffffff, 0xffffffff):
+        target = raw & mask
+        if target and self.foff(target) is not None:
+            return target
+    return 0
+```
+
+**三个必须同时修的配套点**
+
+| 位置 | 问题 | 后果 |
+|---|---|---|
+| `LC_SEGMENT_64` 的 section 起始偏移 | 用 `cmd_off + 72` 是对的，但**拿 body 偏移算时是 `body + 64`** | section 全读错，`__objc_classlist` 地址是垃圾 |
+| 方法表 | 只解析实例方法，没走 metaclass | 纯类方法类（如只有 `+[...]` 的工具类）被误判成**空类 0 方法** |
+| relative method list | `nameOffset` 指向的是 `__objc_selrefs` **槽位**，不是字符串 | 少解一层引用得到乱码 |
+
+**验证方法**
+
+```
+41.4 实测正常值：122,957 个类 / 812,228 个 selector
+```
+
+如果类数是 0 或个位数，先怀疑 chained fixups 没处理。
+
+**另需注意**：任务清单里说「方法数 215」这类数字，如果解析器漏了类方法，
+统计一定偏小。核对时按 `实例方法 + 类方法 + 分类方法` 三段分别算。
