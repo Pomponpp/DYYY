@@ -9196,6 +9196,29 @@ static void DYYYAutoPlayScheduleSetEnabledHookRetry(NSInteger attempt) {
 
 %end
 
+// KMP 连播控制服务的 isEnabled：诊断"谁在问它、问它之前做了什么"。
+//
+// 已知：该值恒为 0，setter 从未被调用，说明是抖音内部状态机算出来的
+// 初始值，不是被人主动关闭。直接覆盖返回 YES 属于绕过，会连带影响
+// KMP 内部其他能力（后台播放、画中画、特定业务页等）。
+//
+// 这里只读不改：调用 %orig 取原值，记录返回值与调用栈，原样返回。
+// 调用栈能暴露"谁在问、问之前做了什么"，据此定位计算这一层的输入，
+// 从输入侧修复，让抖音自己算出 1。
+%hook AWEKMPFeedAutoPlayControlService
+
+- (BOOL)isEnabled {
+    BOOL result = %orig;
+    // 调用栈开销大，放进惰性 block：节流命中时不计算
+    DYYYAutoPlayProbeLazy([NSString stringWithFormat:@"KMP.isEnabled(%d)", result ? 1 : 0],
+                          0.5, ^NSString * {
+                            return [[NSThread callStackSymbols] componentsJoinedByString:@" <- "];
+                          });
+    return result;
+}
+
+%end
+
 %end
 
 // 配置来源：settingDic 为 nil 时才回落到 +feedAutoPlayConfig，
