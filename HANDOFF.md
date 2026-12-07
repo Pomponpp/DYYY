@@ -1,7 +1,9 @@
 # DYYY 交接文档（HANDOFF）
 
-> 生成：2026-11-30　交接基线：`b51cf09`（构建 `#493`）
+> 生成：2026-11-30　最后更新：2026-12-07　交接基线：`f2b3478`（构建 `#512`）
 > 用途：任何人（包括三个月后的自己）接手时，先读这一份，再看代码。
+>
+> **接手第一件事：读完 §0 和 §3（工作目录规范），再动任何文件。**
 
 ---
 
@@ -11,7 +13,7 @@
 |---|---|
 | 项目性质 | iOS 越狱插件（Tweak），Logos / Objective-C，Theos 编译 |
 | 作用对象 | 抖音（Aweme）UI 与行为定制 |
-| 目标版本 | **抖音 41.3.0** |
+| 目标版本 | **抖音 41.4.0**（2026-12 起，用户已升级） |
 | 测试机型 | iPhone 13 Pro Max（iPhone14,3），**iOS 16.1**（20B79） |
 | 产物 | `DYYY.dylib`（主）+ `com.huami.dyyy_2.2-9_*.deb` |
 | 注入方式 | **App Store 官方抖音 + TrollStore 注入插件**（不改包名、不重签） |
@@ -99,7 +101,7 @@ DYYY/
 └── Diagnostics/  5 个    诊断子系统（Core / Capture / Export / Compat / Overlay）
 ```
 
-### 2.1 `#import` 靠 Makefile 的 `-I` 生效
+### 2.1 `#import` 靠 `-I` 生效
 
 ```makefile
 DYYY_CFLAGS = ... -ICore -IFeatures -IFeatures/Fullscreen -IFeatures/Comment \
@@ -114,7 +116,101 @@ DYYY_CFLAGS = ... -ICore -IFeatures -IFeatures/Fullscreen -IFeatures/Comment \
 
 ---
 
-## 3. 操作纪律（每一条都是血换来的）
+## 3. 工作目录与产物归属（强制规范）
+
+**目标：`F:\AIwendang\DYYY` 里只有源码。所有分析产物、临时文件、二进制都不许放在项目里。**
+
+### 目录总览
+
+```
+F:\AIwendang\
+├── DYYY\                      ← 唯一的项目仓库（git 管理）
+│   ├── Core/ Features/ UI/ Settings/ Hooks/ Diagnostics/
+│   ├── docs/
+│   ├── tests/ tools/ scripts/
+│   └── .git/                  ← 只有这里允许有 git
+│
+├── DYYY项目源文件\             ← 所有分析产物放这里（不入库、不是 git 仓库）
+│   ├── 索引/                  抖音各版本类名索引
+│   ├── 脚本/                  分析脚本
+│   ├── 分析报告/              版本对比结论
+│   └── fries/                 拆解出的第三方 dylib 样本
+│
+└── .dsh-diag\                 ← DSH 自己的诊断目录，不要动
+```
+
+### `F:\AIwendang\DYYY项目源文件\` 是什么
+
+**一句话：DYYY 的「离线分析仓库」，不参与编译，也不进 git。**
+
+**用途只有一个：给抖音做版本对比、查类名、拆解样本时，往这里放产物。**
+
+| 子目录 | 放什么 | 谁生成的 |
+|---|---|---|
+| **`索引/`** | `idx.json`（41.3）、`idx411.json`（41.1）、`idx414.json`（41.4）等类名索引；`deps.json`、`classname_section.json` 等辅助索引 | `脚本/objcdump.py`、`脚本/build414.py` |
+| **`脚本/`** | 从二进制 dump 类名的工具、版本对比脚本、脱壳检测脚本；`hooked_classes.txt`（325 个 hook 类名清单） | 历次分析时写的 |
+| **`分析报告/`** | 版本对比结论、被删类的使用情况扫描 | 历次分析时写的 |
+| **`fries/`** | 拆解第三方 dylib 得到的 `AWEME.dylib` 与 plist | 手工拆包 |
+
+**索引 json 的用途**：不用解压 1 GB 的 `AwemeCore`，就能查「某个类在 41.4 还在不在」「某个方法名有没有变」。
+
+**要用的时候这样查：**
+
+```python
+import json
+idx = json.load(open(r'F:\AIwendang\DYYY项目源文件\索引\idx414.json', encoding='utf-8'))['classes']
+print(len(idx))                          # 138517 个类
+print(idx['AWENormalModeTabBar']['methods'][:5])
+```
+
+### 硬性规则
+
+| # | 规则 | 原因 |
+|---|---|---|
+| **1** | **项目根目录只放源码**。不许出现 `.zip` / `.ipa` / `.deb` / `.json`（索引）/ 分析脚本 | 目录干净，git status 不掺噪声 |
+| **2** | **解压出来的二进制用完就删**。`AwemeCore` 一个 997 MB，绝不留 | 占空间，且随时能从 ipa 重新解压 |
+| **3** | **分析产物一律放 `DYYY项目源文件\`**，不要放 `F:\AIwendang\` 根目录（散落的 `.dyyy_xxx` 已清理过一次） | 用户明确要求过，看着乱 |
+| **4** | **诊断包解压到临时目录，读完即删**。诊断包本身（`.zip`）由用户放在桌面 | 单包 7-12 MB，一次能攒几十个 |
+| **5** | **不要动 `.dsh-diag\`** | DSH 自己的，与 DYYY 无关 |
+| **6** | **`.analysis\` 已在 `.gitignore` 里**，本地分析第三方插件可以放那儿，但不入库 | 见 `.gitignore` |
+
+### 从 ipa 取二进制的标准流程
+
+```bash
+# 1. 只解主二进制，不落整个 ipa
+python -c "
+import zipfile
+src = r'C:\Users\Administrator\Desktop\抖音_41.x.0.ipa'
+dst = r'F:\AIwendang\DYYY项目源文件\tmp\AwemeCore'
+name = 'Payload/Aweme.app/Frameworks/AwemeCore.framework/AwemeCore'
+with zipfile.ZipFile(src) as z, z.open(name) as f, open(dst,'wb') as o:
+    while True:
+        c = f.read(8*1024*1024)
+        if not c: break
+        o.write(c)
+"
+
+# 2. 建索引（41.4 及以后需要 chained fixup 解码，用 build414.py）
+python DYYY项目源文件/脚本/build414.py DYYY项目源文件/tmp/AwemeCore DYYY项目源文件/索引/idx41x.json
+
+# 3. 删掉二进制
+rm -rf F:/AIwendang/DYYY项目源文件/tmp
+```
+
+### 脱壳检测（下载 ipa 后第一步必做）
+
+```bash
+python DYYY项目源文件/脚本/check_crypt.py
+```
+
+- `cryptid=0` → 已脱壳，可以做类名分析
+- `cryptid=1` → 仍加密，**索不出来任何类名**，必须换脱壳版
+
+**测试插件不需要脱壳版**：TrollStore 注入是运行时行为，FairPlay 只保护磁盘上的二进制，官方正版完全正常。脱壳版只用于分析。
+
+---
+
+## 4. 操作纪律（每一条都是血换来的）
 
 | # | 纪律 | 出处 |
 |---|---|---|
@@ -128,7 +224,7 @@ DYYY_CFLAGS = ... -ICore -IFeatures -IFeatures/Fullscreen -IFeatures/Comment \
 
 ---
 
-## 4. 两个设置入口，必须同时改
+## 5. 两个设置入口，必须同时改
 
 **这是最高频的错误来源（PITFALLS §23）。**
 
@@ -151,7 +247,7 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 
 ---
 
-## 5. 编译期硬约束（改代码时必须守）
+## 6. 编译期硬约束（改代码时必须守）
 
 | # | 规则 | 后果 |
 |---|---|---|
@@ -165,7 +261,7 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 
 ---
 
-## 6. 版本与提交对应（近期）
+## 7. 版本与提交对应（近期）
 
 | 构建 | commit | 内容 | 结果 |
 |---|---|---|---|
@@ -178,7 +274,7 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 
 ---
 
-## 7. 当前状态：做了什么、没做什么
+## 8. 当前状态：做了什么、没做什么
 
 ### 已完成且验证过
 
@@ -200,9 +296,43 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 | **主页作品格子属地** | 数据链路已探明（4 个组件类的 `configBottomView:`，父类 `AWEWEUserWorkCellBaseComponent.data`），未实施 |
 | **拆分 DYYY.xm** | 主体仍然很大（约 1 万行） |
 
+### 抖音 41.4.0 兼容性（2026-12 全量核对）
+
+**结论：784 条 hook 全部有效，只有 1 条因目标被抖音删除而失效。**
+
+| 维度 | 结果 |
+|---|---|
+| 我们 hook 的 325 个类 | 286 个仍存在，1 个被删，38 个是系统类/Swift 类（本来就不在索引里） |
+| 784 条 hook 的方法 | **0 条「类还在但方法没了」** |
+| 全库类增删 | 消失 355 个 / 新增 1191 个（集中在搜索改版、团购扩张、创作工具重构） |
+| 12 个关键类的方法数 | 10 个完全一致，2 个只增加 1~2 个无关方法 |
+
+**唯一失效项：**
+
+```
+AWEPlayInteractionStrongifyShareContentView   被删除
+位置：Features/Fullscreen/DYYYHooksFullscreen.xm:322
+功能：「隐藏分享提示」开关（DYYYHideShareContentView）
+```
+
+**抖音 41.4 把整族分享提示 UI 下架了**（含 `...ShareContentViewV3`、`...ShareVideoToIMElement(V3)`、`AWEQuickShare*V3` 共 10 个类），
+用方法指纹法确认过不是改名：原类独有的 `initWithShareModels:shareViewType:awemeModel:` 等选择子在 41.4 全库都搜不到。
+
+**处理：hook 保留不动。** `%hook` 不存在的类不会崩，只是不生效；删掉反而丢掉旧版本上的功能。
+
+**核对脚本在 `DYYY项目源文件\脚本\`：**
+
+| 脚本 | 用途 |
+|---|---|
+| `cmp414.py` | 类级别存活对比 |
+| `check_hooks414.py` | 方法级核对（含签名解析） |
+| `regress414.py` | 「41.3 能用、41.4 没了」差集 |
+| `strict414.py` | 真失效清单（排除继承来的方法） |
+| `extra414.py` | `NSClassFromString` 引用检查 |
+
 ---
 
-## 8. 诊断包怎么读
+## 9. 诊断包怎么读
 
 **路径**：`C:\Users\Administrator\Desktop\DYDebug-*.zip`
 **解压到**：`F:\AIwendang\.dyyy_compat\p<HHMMSS>\`
@@ -235,20 +365,31 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 
 ---
 
-## 9. 环境与工具
+## 10. 环境与工具
 
 | 项 | 值 |
 |---|---|
-| 工作目录 | `F:\AIwendang\DYYY` |
-| 诊断包解压目录 | `F:\AIwendang\.dyyy_compat\` |
-| 行为对照项目（只读参考） | `F:\AIwendang\.dyyy_compat\xhs\` |
-| 代理 | `http://127.0.0.1:7897` |
+| **项目目录（只放源码）** | `F:\AIwendang\DYYY` |
+| **分析产物目录** | `F:\AIwendang\DYYY项目源文件\`（见 §3） |
+| 诊断包原始文件 | 用户桌面 `C:\Users\Administrator\Desktop\DYDebug-*.zip` |
+| 诊断包解压位置 | **临时目录，读完即删**，不要留在项目里 |
+| 代理 | `http://127.0.0.1:7897`（**代理不通时试直连**，实测常能成功） |
 | GitHub 仓库 | `https://github.com/Pomponpp/DYYY` |
 | Windows 陷阱 | **`CON` 是设备名**，`git push` 的凭据提示若被重定向到它会创建无法删除的伪文件。已加进 `.gitignore`；**必须显式 `git add <文件>`，不能用 `git add -A`** |
 
+**推送两种写法，失败就换另一种：**
+
+```bash
+# 走代理
+git -c http.proxy=http://127.0.0.1:7897 push <url> main
+
+# 直连（代理报 schannel handshake 失败时用这个）
+git -c http.proxy= push <url> main
+```
+
 ---
 
-## 10. 本地能做的自检（CI 之前先跑一遍）
+## 11. 本地能做的自检（CI 之前先跑一遍）
 
 ```bash
 # 括号 / 字符串配平
@@ -271,7 +412,7 @@ grep -n 'DYYY_CFLAGS' Makefile
 
 ---
 
-## 11. 给别人接手时最该先知道的五句话
+## 12. 给别人接手时最该先知道的五句话
 
 1. **本机不能编译**，任何改动都要推上去看 CI 结果
 2. **改代码前等发话，改完等「推」**，不许自作主张
@@ -282,7 +423,7 @@ grep -n 'DYYY_CFLAGS' Makefile
 
 ---
 
-## 12. 详细踩坑记录
+## 13. 详细踩坑记录
 
 **`docs/PITFALLS.md`，35 条。**
 
