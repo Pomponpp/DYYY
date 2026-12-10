@@ -9219,6 +9219,82 @@ static void DYYYAutoPlayScheduleSetEnabledHookRetry(NSInteger attempt) {
 
 %end
 
+// KMP 读配置的真实入口：KMP 侧所有下发的 AB/设置项都从这里取。
+//
+// 之前所有探针都追 settingDic → autoPlayEnable → isEnabled 这条链，
+// 从没查过 KMP 自己从哪里读配置。这解释了为什么 ABTest 那边全是 1、
+// 执行链却全不触发：KMP 读的是另一套来源。
+//
+// 这里只读不改：拿到 %orig 的原值，把 feed_auto_play_config 的
+// main_switch 与 disable_scene 摘出来。这两个字段决定：
+//   main_switch    连播总闸
+//   disable_scene  不连播的场景黑名单
+//
+// 如果 main_switch 为 false，根因就是它，修正配置即可，不必覆盖 isEnabled。
+%hook AWEKMPHostSettingsServiceImpl
+
+- (id)getSettingsDictionaryJSONKey:(NSString *)key isAB:(BOOL)isAB default:(id)fallback {
+    id config = %orig;
+    if (![key isKindOfClass:[NSString class]]) {
+        return config;
+    }
+    // 只在自动播放相关 key 上打日志，避免刷屏
+    if ([key containsString:@"auto_play"] || [key containsString:@"autoplay"]) {
+        DYYYAutoPlayProbeLazy([NSString stringWithFormat:@"KMP.settings[%@][ab=%d]",
+                                                         key, isAB ? 1 : 0],
+                              1.0, ^NSString * {
+                                if (!config) {
+                                    return [NSString stringWithFormat:@"(nil) fallback=%@",
+                                                                      fallback ?: @"nil"];
+                                }
+                                // 配置可能是 JSON 字符串，也可能是字典
+                                NSDictionary *dic = nil;
+                                if ([config isKindOfClass:[NSDictionary class]]) {
+                                    dic = config;
+                                } else if ([config isKindOfClass:[NSString class]]) {
+                                    NSData *data = [(NSString *)config
+                                        dataUsingEncoding:NSUTF8StringEncoding];
+                                    if (data) {
+                                        id parsed = [NSJSONSerialization JSONObjectWithData:data
+                                                                                    options:0
+                                                                                      error:NULL];
+                                        if ([parsed isKindOfClass:[NSDictionary class]]) {
+                                            dic = parsed;
+                                        }
+                                    }
+                                }
+                                if (!dic) {
+                                    return [NSString stringWithFormat:@"(非字典) %@ 摘要=%@",
+                                                                      NSStringFromClass([config class]),
+                                                                      [config description]];
+                                }
+                                id mainSwitch = dic[@"main_switch"];
+                                id disableScene = dic[@"disable_scene"];
+                                return [NSString stringWithFormat:
+                                                     @"main_switch=%@ disable_scene=%@ 键数=%lu",
+                                                     mainSwitch ?: @"(缺)",
+                                                     disableScene ?: @"(缺)",
+                                                     (unsigned long)dic.count];
+                              });
+    }
+    return config;
+}
+
+- (id)getSettingsStringKey:(NSString *)key default:(id)fallback {
+    id value = %orig;
+    if ([key isKindOfClass:[NSString class]]
+        && ([key containsString:@"auto_play"] || [key containsString:@"autoplay"])) {
+        DYYYAutoPlayProbeLazy([NSString stringWithFormat:@"KMP.settingsString[%@]", key],
+                              1.0, ^NSString * {
+                                return [NSString stringWithFormat:@"value=%@",
+                                                                  value ?: @"(nil)"];
+                              });
+    }
+    return value;
+}
+
+%end
+
 %end
 
 // 配置来源：settingDic 为 nil 时才回落到 +feedAutoPlayConfig，
