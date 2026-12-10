@@ -13,7 +13,7 @@
 |---|---|
 | 项目性质 | iOS 越狱插件（Tweak），Logos / Objective-C，Theos 编译 |
 | 作用对象 | 抖音（Aweme）UI 与行为定制 |
-| 目标版本 | **抖音 41.4.0**（2026-12 起，用户已升级） |
+| 目标版本 | **抖音 41.5.0**（2026-12-10 起，用户已升级） |
 | 测试机型 | iPhone 13 Pro Max（iPhone14,3），**iOS 16.1**（20B79） |
 | 产物 | `DYYY.dylib`（主）+ `com.huami.dyyy_2.2-9_*.deb` |
 | 注入方式 | **App Store 官方抖音 + TrollStore 注入插件**（不改包名、不重签） |
@@ -145,12 +145,12 @@ F:\AIwendang\
 
 | 子目录 | 放什么 | 谁生成的 |
 |---|---|---|
-| **`索引/`** | `idx.json`（41.3）、`idx411.json`（41.1）、`idx414.json`（41.4）等类名索引；`deps.json`、`classname_section.json` 等辅助索引 | `脚本/objcdump.py`、`脚本/build414.py` |
+| **`索引/`** | `idx.json`（41.3）、`idx411.json`（41.1）、`idx414.json`（41.4）、`idx415.json`（41.5）等类名索引；`deps.json`、`classname_section.json` 等辅助索引 | `脚本/objcdump.py`、`脚本/build414.py` |
 | **`脚本/`** | 从二进制 dump 类名的工具、版本对比脚本、脱壳检测脚本；`hooked_classes.txt`（325 个 hook 类名清单） | 历次分析时写的 |
 | **`分析报告/`** | 版本对比结论、被删类的使用情况扫描 | 历次分析时写的 |
 | **`fries/`** | 拆解第三方 dylib 得到的 `AWEME.dylib` 与 plist | 手工拆包 |
 
-**索引 json 的用途**：不用解压 1 GB 的 `AwemeCore`，就能查「某个类在 41.4 还在不在」「某个方法名有没有变」。
+**索引 json 的用途**：不用解压 1 GB 的 `AwemeCore`，就能查「某个类在 41.5 还在不在」「某个方法名有没有变」。
 
 **要用的时候这样查：**
 
@@ -188,6 +188,8 @@ with zipfile.ZipFile(src) as z, z.open(name) as f, open(dst,'wb') as o:
 "
 
 # 2. 建索引（41.4 及以后需要 chained fixup 解码，用 build414.py）
+#    注意：build414.py 里的 PROJ 常量在目录迁移后指向已失效的旧路径，
+#    运行前需改成 F:\AIwendang\DYYY\tools\objcdump.py
 python DYYY项目源文件/脚本/build414.py DYYY项目源文件/tmp/AwemeCore DYYY项目源文件/索引/idx41x.json
 
 # 3. 删掉二进制
@@ -292,6 +294,28 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 | **顶栏透明度** | 回到 #482 原实现（直接改容器 alpha）。**已知问题：容器变淡会连背景一起透出视频，看着像毛玻璃** |
 | **主页作品格子属地** | 数据链路已探明（4 个组件类的 `configBottomView:`，父类 `AWEWEUserWorkCellBaseComponent.data`），未实施 |
 | **拆分 DYYY.xm** | 主体仍然很大（约 1 万行） |
+
+### 抖音 41.5.0 兼容性（2026-12-10 核对）
+
+**结论：自动播放相关类与方法全部保留，无需改动 hook 目标。**
+
+用 `idx415.json`（138,590 个类）逐项核对：
+
+| 类 | 41.5 方法数 | 关键方法 | 结果 |
+|---|---|---|---|
+| `AWEFeedIPhoneAutoPlayManager` | 54 | `settingDic` / `autoPlayEnable` / `isAutoPlayOpen` / `getFeedIphoneAutoPlayState` | 全在 |
+| `AWEFeedModuleService` | 451 | `isFeedIPhoneAutoPlayEnabled` / `shouldEnableKMPAutoPlay` | 全在 |
+| `AWEFeedKMPAutoPlayComponent` | 19 | `handleCompletionNotification:` / `containerDidLoad` | 全在 |
+| `AWEKMPHostSettingsServiceImpl` | 5 | `getSettingsDictionaryJSONKey:isAB:default:` / `getSettingsStringKey:default:` | 全在 |
+| `AWEFeedAutoPlayController` | 62 | `realFeedAutoPlayNextIfNeeded` / `shouldAutoPlayNextWithSupplementFilter:` | 全在 |
+| `AWEKMPFeedAutoPlayControlService` | 0 | `isEnabled` / `setEnabledEnabled:` | 索引为空（Kotlin 类，运行时才暴露，与 41.4 一致） |
+
+`AWEFeedModuleService` 从 448 → 451、`AWEFeedKMPAutoPlayComponent` 从 8 → 19，
+是新增方法，不影响已有 hook。
+
+**建索引注意**：`脚本/build414.py` 里的 `PROJ` 常量在目录迁移后指向失效旧路径
+（`DYYY项目源文件\..\DYYY\tools\`），运行前需改为绝对路径
+`F:\AIwendang\DYYY\tools\objcdump.py`，否则报 `FileNotFoundError`。
 
 ### 抖音 41.4.0 兼容性（2026-12 全量核对）
 
