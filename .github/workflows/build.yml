@@ -59,10 +59,12 @@ jobs:
   build:
     needs: changes
     if: needs.changes.outputs.should_build == 'true'
-    # 2026-12 起 macos-latest（arm64 池）连续多次 queued 15 分钟拿不到机器：
-    # steps=0、runner 为空、精确 15:00 被回收。曾试 macos-13(Intel) 同样排队失败。
-    # 2026-12-04 改回 macos-latest 重试。
-    runs-on: macos-latest
+    # 2026-12 起 macos-latest（arm64 池）长期抢不到机器：
+    # steps=0、runner 为空、精确 15:00 被回收，代码根本没进编译器。
+    # 曾试 macos-13 也失败 —— 但那是已停更的旧镜像，不代表 Intel 池不行。
+    # 改用 macos-26-intel：当前在维护的 Intel 镜像，带 iOS 26 SDK，
+    # arm64 免费池容量故障期间仍能稳定分配。
+    runs-on: macos-26-intel
     # DYYY.xm 是 21000+ 行主文件，改它就要整体重编。
     # 默认 15 分钟墙不够，被截断后 steps 记录不完整，报 cancelled。
     timeout-minutes: 35
@@ -78,9 +80,10 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/theos
-          # 命中现存缓存（11月4日 164MB theos，实测可用）。
-          # key 里必须带 runner.arch：theos 目录含架构相关的工具与 SDK 副本，
-          # macos-13(Intel/X64) 与 macos-latest(arm64) 共用同一 key 会互相污染。
+          # key 带 runner.os + runner.arch：theos 目录含架构相关的工具与 SDK 副本，
+          # Intel 与 arm64 共用同一 key 会互相污染。
+          # 换到 macos-26-intel 后 arch 变为 X64，会自动走新 key、
+          # 首次未命中需重装 theos（约 7 分钟），仍在 timeout-minutes: 35 之内。
           key: ${{ runner.os }}-${{ runner.arch }}-0222fd5413cf4b9af096f37b4621afa2688572f7
 
       - name: Prepare Theos
