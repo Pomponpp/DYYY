@@ -25,7 +25,7 @@
 | 2 | **标签过滤导出** | 导出前选关注标签，日志从 990 行缩到几十行。当前分步排查开关已能二分定位，价值下降 |
 | 3 | **拆分巨石 `DYYY.xm`** | 已拆出 9 个 `DYYYHooks*.xm`，主体仍然很大 |
 | 4 | **「隐藏分享提示」在 41.4 失效** | 抖音 41.4 删除了 `AWEPlayInteractionStrongifyShareContentView` 整族 UI。开关点了没反应，不崩。待观察是否有替代类 |
-| 5 | **自动播放** | 归专项会话推进。41.5 已核对：相关类与方法全部保留，失效原因在 KMP 配置层，见下 |
+| 5 | **自动播放** | 已结案：抖音 41.4 灰度切 KMP 导致旁路，41.5 已回退，代码无需改动。排查方法见下 |
 | 6 | **证书 / 注入检测绕过** | 见下方详述 |
 
 ### 4 · 「隐藏分享提示」在 41.4 失效
@@ -44,36 +44,54 @@
 **当前处理：hook 保留不动**，`%hook` 不存在的类不会崩，只是不生效。
 以后若在 41.4 找到替代类再重新挂。
 
-### 5 · 自动播放失效（进行中）
+### 5 · 自动播放失效（已结案）
 
 **现象**：视频播完不自动翻下一条，所有页面都失效。
 
-**41.5 核对结论**：hook 目标全部有效，不是版本适配问题。
+**结论：抖音侧灰度切换导致，DYYY 原有代码没有 bug，无需重构。**
 
-| 类 | 41.5 | 关键方法 |
+抖音在 41.4 把连播判断切到了 KMP 实现，41.5 又切回老的 ObjC 路径。
+DYYY 的 `%group AutoPlay` 五个钩子一直是对的，只是 41.4 期间整条链路被旁路。
+
+#### 快速排查（下次遇到先看这一条）
+
+日志里看 `isFeedIPhoneAutoPlayEnabled` 的 `kmp服务=` 字段：
+
+```
+kmp服务=AWEFeedKMPImpl.AWEFeedKMPModuleServiceImpl   → 抖音切了 KMP，老钩子被旁路
+kmp服务=(未提供)                                      → 走老路径，钩子生效
+```
+
+配套看 `ABTest.feedAutoPlayKmp` 与 `shouldEnableKMPAutoPlay` 的返回值：
+为 1 即 KMP 接管，为 0 即走老路径。
+
+#### 两版实测对照
+
+| 探针 | 41.4（失效） | 41.5（正常） |
 |---|---|---|
-| `AWEFeedIPhoneAutoPlayManager` | 54 方法 | `settingDic` / `autoPlayEnable` / `isAutoPlayOpen` 全在 |
-| `AWEFeedModuleService` | 451 方法 | `isFeedIPhoneAutoPlayEnabled` / `shouldEnableKMPAutoPlay` 全在 |
-| `AWEFeedKMPAutoPlayComponent` | 19 方法 | `handleCompletionNotification:` / `containerDidLoad` 全在 |
-| `AWEKMPHostSettingsServiceImpl` | 5 方法 | `getSettingsDictionaryJSONKey:isAB:default:` 全在 |
+| `ABTest.feedAutoPlayKmp` | 1 | **0** |
+| `shouldEnableKMPAutoPlay` | 1 | **0** |
+| `isFeedIPhoneAutoPlayEnabled` | 1，`kmp服务=AWEFeedKMPImpl...` | 1，`kmp服务=(未提供)` |
+| `autoPlayEnable` | 未出现（被旁路） | **1，被调用** |
+| `autoPlayEnableWithReferString` | 未出现 | **1，被调用** |
+| `isAutoPlayOpen` | 从未被调用 | **被调用** |
 
-**已排除**：
-- 上游闸门全部返回 1（`ABTest.feedAutoPlayKmp` / `shouldEnableKMPAutoPlay` /
-  `shouldEnableFeedIPhoneAutoPlay` / `isFeedIPhoneAutoPlayEnabled`）
-- 连播通知已送达（`KMP.handleCompletionNotification` 已触发）
-- `AWEFeedAutoPlayController` 的 8 处执行链探针全部未触发
-  → 说明 KMP 接管后执行完全在 KMP 内部，不走抖音老的 ObjC 执行链
+#### 排查过程中已排除的假设（避免重复走弯路）
 
-**当前定位**：
-- `AWEKMPFeedAutoPlayControlService.isEnabled = 0`，且 setter 从未被调用
-  → 是抖音内部算出的初始值，不是被人关闭
-- KMP 读配置的入口是 `AWEKMPHostSettingsServiceImpl`，
-  与 ABTest 那套不是同一来源，这是之前没查过的方向
+- 钩点选错 —— 两个插件钩同一对方法、都返回 YES、都失效，排除
+- `%orig` 调用导致 —— 不调 `%orig` 的行为对照同样失效，排除
+- `main_switch` 被关 —— 41.5 实测 `main_switch = 1`，且 41.4 期间该配置根本没被读取
+- `disable_scene` 场景黑名单 —— 41.5 的配置只有 6 个键，不含 `disable_scene`
+- `AWEFeedAutoPlayController` 是执行入口 —— 8 处执行链探针全部未触发，证明 KMP 接管后
+  执行完全在 KMP 内部，不走抖音老的 ObjC 执行链
+- `AWEKMPFeedAutoPlayControlService.isEnabled = 0` 是根因 —— 该值恒为 0 且 setter 从未被调用，
+  是抖音内部算出的初始值；直接覆盖会连带影响后台播放、画中画等能力，未采用
 
-**下一步**：在 `AWEKMPHostSettingsServiceImpl getSettingsDictionaryJSONKey:isAB:default:`
-上挂只读探针，读 `feed_auto_play_config` 的 `main_switch` 与 `disable_scene` 真实值。
-`main_switch = false` 即根因锁定，修正配置即可，不必覆盖 `isEnabled`
-（覆盖会连带影响 KMP 内部后台播放、画中画等能力）。
+#### 诊断探针已清理
+
+定位完成后，`%group DYYYAutoPlayProbeGroup`（6 个 hook 块、20 个方法）
+与全部静态辅助函数已删除，`ExpectedHookCount` 从 747 改回 738。
+后续若需复现排查，按上面的「快速排查」看 `kmp服务=` 字段即可，不必重新挂探针。
 
 ### 6 · 证书 / 注入检测绕过
 

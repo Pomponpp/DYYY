@@ -2304,14 +2304,3 @@ typedef NS_ENUM(NSUInteger, DYEdgeMode) {
 - (BOOL)isSkipCommentPanelLifecycle;
 - (BOOL)isCommentImageBrowsing;
 @end
-
-// KMP 连播控制服务：Kotlin 类，父类 AWEKMPBase，
-// 二进制里 class_ro 方法表为空，逻辑在 Kotlin 侧动态分发。
-// 但运行时确实暴露了 isEnabled / setEnabledEnabled: 等 ObjC 方法，
-// 因此可以通过运行时反射或 %hook 读取，用于诊断连播是否被拦截。
-@class AWEKMPFeedAutoPlayControlService;
-
-// KMP 侧读取宿主 AB/设置项的统一入口。自动连播的下发配置
-// （key = feed_auto_play_config）就是从这里取，不经过 AWEABTestManager。
-// 诊断连播总闸 main_switch 与场景黑名单 disable_scene 的真实值。
-@class AWEKMPHostSettingsServiceImpl;
