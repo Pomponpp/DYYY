@@ -21,6 +21,8 @@ sys.stdout.reconfigure(encoding="utf-8")
 KNOWN_DEAD = {
     "AWELuckyCatBannerView",            # 限时活动，41.x 未注册
     "AWEIMCommentShareTableViewCell",   # 已迁移为 AWEIMShareImpl.ShareCommentHorizontalSectionViewModel
+    "AWEPlayInteractionStrongifyShareContentView",  # 41.4 起整族删除（TASKS.md 记着）
+    "IESLiveDynamicUserEnterView",      # 41.1 起运行时查不到，保留空转（Hooks/DYYYHooksLive.xm 注释）
 }
 
 def load_class_list(p):
@@ -53,27 +55,49 @@ def strip_comments(s):
     s = re.sub(r"//[^\n]*", "", s)
     return s
 
+def load_index(p):
+    """离线索引 idx415.json：{类名: {super, methods}} → (类名集合, {类名: 方法集合})"""
+    import json
+    data = json.load(open(p, encoding="utf-8"))
+    classes = data.get("classes", data)
+    cl = set(classes.keys())
+    tm = {}
+    for name, info in classes.items():
+        methods = info.get("methods") if isinstance(info, dict) else None
+        if methods:
+            tm[name] = set(methods)
+    return cl, tm
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", default="F:/AIwendang/DYYY")
-    ap.add_argument("--dump", default="/tmp/dbg233")
+    ap.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    ap.add_argument("--dump", default=None, help="诊断包解压目录（含 compat/class-list.txt）；不传则自动找 ../DYYY项目源文件/索引/idx415.json")
     a = ap.parse_args()
 
-    cl = load_class_list(os.path.join(a.dump, "compat/class-list.txt"))
-    tm = load_target_methods(os.path.join(a.dump, "compat/target-methods.txt"))
-    print("语料：class-list %d 个类 / target-methods %d 个类" % (len(cl), len(tm)))
+    # 语料来源：优先用 --dump 指向的诊断包；没传就自动落到离线索引（类名 → 方法）。
+    if a.dump:
+        cl = load_class_list(os.path.join(a.dump, "compat/class-list.txt"))
+        tm = load_target_methods(os.path.join(a.dump, "compat/target-methods.txt"))
+    else:
+        idx = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "DYYY项目源文件", "索引", "idx415.json")
+        idx = os.path.normpath(idx)
+        if not os.path.exists(idx):
+            print("[FAIL] 找不到语料：传 --dump <诊断包目录>，或在 %s 放一份 idx415.json" % os.path.dirname(idx))
+            return 1
+        cl, tm = load_index(idx)
+    print("语料：类 %d 个 / 含方法类 %d 个" % (len(cl), len(tm)))
     print()
 
     # 二进制符号（用于 dump 未覆盖时的二级确认）
     binary_syms = set()
-    bindir = os.path.join(a.dump, "..", "_bindump")
-    cache = os.path.join(a.dump, "_symcache.txt")
-    if os.path.exists(cache):
-        binary_syms = set(x.strip() for x in open(cache, encoding="utf-8", errors="ignore") if x.strip())
-        print("二进制符号缓存：%d 条" % len(binary_syms))
+    if a.dump:
+        cache = os.path.join(a.dump, "_symcache.txt")
+        if os.path.exists(cache):
+            binary_syms = set(x.strip() for x in open(cache, encoding="utf-8", errors="ignore") if x.strip())
+            print("二进制符号缓存：%d 条" % len(binary_syms))
 
-    files = sorted(glob.glob(os.path.join(a.repo, "*.xm")))
-    hdrs = sorted(glob.glob(os.path.join(a.repo, "*.h")))
+    files = sorted(glob.glob(os.path.join(a.repo, "**", "*.xm"), recursive=True))
+    hdrs = sorted(glob.glob(os.path.join(a.repo, "**", "*.h"), recursive=True))
 
     fail = 0
     warn = 0
@@ -134,12 +158,12 @@ def main():
             if short not in cl:
                 # dump 只覆盖部分类；再查二进制符号做二级确认
                 if short in binary_syms:
-                    print("[WARN] %s: %%hook %s —— dump 未覆盖但二进制存在" % (base, cls)); warn += 1
+                    print("[WARN] %s: %%hook %s —— 语料未覆盖但二进制存在" % (base, cls)); warn += 1
                     checked_cls.add(short); continue
                 if short in KNOWN_DEAD:
                     print("[WARN] %s: %%hook %s —— 已知失效（见 TASKS.md/类名变更记录）" % (base, cls)); warn += 1
                 else:
-                    print("[FAIL] %s: %%hook %s —— dump 与二进制均未找到（死 hook）" % (base, cls)); fail += 1
+                    print("[FAIL] %s: %%hook %s —— 语料与二进制均未找到（死 hook）" % (base, cls)); fail += 1
                 continue
             checked_cls.add(short)
             known = tm.get(short)
@@ -152,7 +176,7 @@ def main():
                 if "%new" in pre:
                     continue
                 if known and sel not in known:
-                    print("[WARN] %s: %s 未在 dump 中找到 -%s" % (base, short, sel)); warn += 1
+                    print("[WARN] %s: %s 未在当前语料中找到 -%s" % (base, short, sel)); warn += 1
 
     # ---------- 4. AwemeHeaders 里声明的类是否都存在 ----------
     ah = os.path.join(a.repo, "AwemeHeaders.h")
@@ -165,12 +189,12 @@ def main():
             # 只校验明显像抖音私有类的
             if (name.startswith(("AWE", "AWED", "AWEI", "ACC", "TT", "BD", "AFD", "IES", "DD"))
                     and name not in cl):
-                print("[WARN] AwemeHeaders.h 声明了 %s，但 41.2 dump 里没有" % name); warn += 1
+                print("[WARN] AwemeHeaders.h 声明了 %s，但当前语料里没有" % name); warn += 1
 
     # ---------- 5. 返回类型一致性（对照 dump 里的类头） ----------
-    dumpdir = os.path.join(a.dump, "page/classes")
+    dumpdir = os.path.join(a.dump, "page/classes") if a.dump else ""
     sig_map = {}
-    if os.path.isdir(dumpdir):
+    if dumpdir and os.path.isdir(dumpdir):
         for hf in glob.glob(os.path.join(dumpdir, "*.h")):
             txt = open(hf, encoding="utf-8", errors="ignore").read()
             m0 = re.search(r"@interface\s+([A-Za-z_][\w.]*)", txt)
