@@ -1,9 +1,12 @@
 # DYYY 交接文档（HANDOFF）
 
-> 生成：2026-11-30　最后更新：2026-12-07　交接基线：`f2b3478`（构建 `#512`）
+> 生成：2026-11-30　最后更新：2026-12-15　交接基线：`51c5c79`
 > 用途：任何人（包括三个月后的自己）接手时，先读这一份，再看代码。
 >
 > **接手第一件事：读完 §0 和 §3（工作目录规范），再动任何文件。**
+>
+> **本次交接说明：接手方改用 Mac。§1 平台差异专章先看，其余章节点到的
+> Windows 路径/命令都是历史记录，不要照抄。**
 
 ---
 
@@ -13,35 +16,78 @@
 |---|---|
 | 项目性质 | iOS 越狱插件（Tweak），Logos / Objective-C，Theos 编译 |
 | 作用对象 | 抖音（Aweme）UI 与行为定制 |
-| 目标版本 | **抖音 41.5.0**（2026-12-10 起，用户已升级） |
+| 目标版本 | **抖音 41.5.0**（只适配最新版，旧版不做维护） |
 | 测试机型 | iPhone 13 Pro Max（iPhone14,3），**iOS 16.1**（20B79） |
 | 产物 | `DYYY.dylib`（主）+ `com.huami.dyyy_2.2-9_*.deb` |
 | 注入方式 | **App Store 官方抖音 + TrollStore 注入插件**（不改包名、不重签） |
-| 代码规模 | 58 个源文件 / 43,236 行 / 334 个 `%hook` |
+| 代码规模 | 106 个源文件 / 43,575 行（含头文件）/ 345 个 `%hook` 块 |
 | 包版本 | `2.2-9` |
-| 当前状态 | 功能可用；全屏已重构；诊断子系统完整 |
+| 当前状态 | 功能可用；全屏已重构；诊断子系统完整；自动播放排查已结案 |
 
 **iOS 26+ 不在范围内**（上游为它写的代码已删除）。**证书类构建无法测试**。
 
+**平台变更（2026-12-15）**：原维护环境是 Windows（无法本地编译，只能靠 CI），
+本次移交到 **Mac**（可本地编译）。平台差异见 §1。
+
 ---
 
-## 1. 编译与发布：本机不能编译，全靠 CI
+## 1. 编译与发布
 
-**这是接手后第一个会卡住的地方。**
+### 1.0 平台差异（Mac 接手，先看这段）
 
-| 项 | 事实 |
+**原维护环境是 Windows：没有 Theos，只能推 GitHub Actions 看结果。到 Mac 上这些前提都不成立。**
+
+| 项 | Windows（历史） | **Mac（现在）** |
+|---|---|---|
+| 本地编译 | ❌ 没有 Theos | ✅ 装 Theos 后可本地编译 |
+| 编译命令 | 无 | `make clean package`（或至少 `make package`） |
+| 编译结果判断 | 只能看 CI | **本地先过，再推** |
+| 装到设备 | 不可 | `make package INSTALL=1`（需 `THEOS_DEVICE_IP`） |
+| 换打包方案 | 只能靠 CI 的 `SCHEME` | `make package SCHEME=rootless` / `roothide` |
+
+**Mac 上要做的三件事：**
+
+```bash
+# 1. 装 Theos（roothide/theos 已被本项目验证可用）
+git clone --recursive https://github.com/theos/theos.git ~/theos
+export THEOS=~/theos
+
+# 2. 拉仓库
+git clone https://github.com/Pomponpp/DYYY.git ~/DYYY && cd ~/DYYY
+
+# 3. 本地编译验证（先跑这一步，别急着推）
+make clean package
+```
+
+**本地配置放 `Makefile.local`**（已在 `.gitignore` 里，不会进仓库）：
+
+```makefile
+THEOS_DEVICE_IP = 192.168.x.x
+THEOS_DEVICE_PORT = 22
+```
+
+**Mac 特有注意点：**
+
+| 项 | 说明 |
 |---|---|
-| 本机（Windows） | **没有 Theos，无法本地编译** |
-| 唯一编译途径 | GitHub Actions `build.yml`（`macos-latest`） |
-| 本地能做的验证 | 括号配平、`bash -n`、Logos 块配平、路径引用检查 |
-| 编译真实结果 | **只能看 CI**，本地"看起来没问题"不等于能过 |
+| 路径大小写 | Mac 默认大小写不敏感（APFS 可选），但 git 里文件名区分大小写。**改文件名后先 `git mv`，别用 Finder 改名** |
+| 换了机器 | `tools/verify.py` 的默认语料路径是 `../../DYYY项目源文件/索引/idx415.json`，把分析产物按同样相对位置放即可 |
+| HFS 换行 | 仓库是 LF，别让编辑器改成 CRLF |
+| CI 仍可用 | 推 main 会自动跑 `build deb`；本机编译只是提前发现问题，不替代 CI |
 
-### 1.1 推送必须带代理
+**关于 CI 的一个近期变更：** `build.yml` 已改用 **`macos-26-intel`** 跑（commit `6b7b045`），
+原因是 arm64 免费池容量不足。这条别改回去。
+
+### 1.1 推送与代理
+
+推送需要 GitHub token（`repo` 权限）。**Windows 上必须挂代理**：
 
 ```bash
 GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.proxy=http://127.0.0.1:7897 \
   push "https://<TOKEN>@github.com/Pomponpp/DYYY.git" main
 ```
+
+**Mac 上一般直连即可**，代理地址 `127.0.0.1:7897` 是 Windows 当时的记录，Mac 上按实际代理配置改。
 
 ### 1.2 自动发布永远被跳过
 
@@ -120,10 +166,13 @@ DYYY_CFLAGS = ... -ICore -IFeatures -IFeatures/Fullscreen -IFeatures/Comment \
 
 **目标：`F:\AIwendang\DYYY` 里只有源码。所有分析产物、临时文件、二进制都不许放在项目里。**
 
+> **Mac 上**：把 `DYYY` 与 `DYYY项目源文件` 放在同一个父目录下（例如 `~/DYYY-work/`），
+> 下面这些相对路径才有意义。`DYYY项目源文件` 是**手工拷贝过去的，不在 git 里**。
+
 ### 目录总览
 
 ```
-F:\AIwendang\
+F:\AIwendang\           ← Mac 上等价于 ~/DYYY-work/
 ├── DYYY\                      ← 唯一的项目仓库（git 管理）
 │   ├── Core/ Features/ UI/ Settings/ Hooks/ Diagnostics/
 │   ├── docs/
@@ -156,10 +205,14 @@ F:\AIwendang\
 
 ```python
 import json
-idx = json.load(open(r'F:\AIwendang\DYYY项目源文件\索引\idx414.json', encoding='utf-8'))['classes']
-print(len(idx))                          # 138517 个类
+# Windows（历史）：r'F:\AIwendang\DYYY项目源文件\索引\idx415.json'
+idx = json.load(open('~/DYYY-work/DYYY项目源文件/索引/idx415.json', encoding='utf-8'))['classes']
+print(len(idx))                          # 41.5：138590 个类
 print(idx['AWENormalModeTabBar']['methods'][:5])
 ```
+
+**用校验脚本时不用手动指定路径**：`tools/verify.py` 默认就去找
+`../../DYYY项目源文件/索引/idx415.json`，只要两个目录是并排的就能直接跑。
 
 ### 硬性规则
 
@@ -167,18 +220,18 @@ print(idx['AWENormalModeTabBar']['methods'][:5])
 |---|---|---|
 | **1** | **项目根目录只放源码**。不许出现 `.zip` / `.ipa` / `.deb` / `.json`（索引）/ 分析脚本 | 目录干净，git status 不掺噪声 |
 | **2** | **解压出来的二进制用完就删**。`AwemeCore` 一个 997 MB，绝不留 | 占空间，且随时能从 ipa 重新解压 |
-| **3** | **分析产物一律放 `DYYY项目源文件\`**，不要放 `F:\AIwendang\` 根目录（散落的 `.dyyy_xxx` 已清理过一次） | 用户明确要求过，看着乱 |
+| **3** | **分析产物一律放 `DYYY项目源文件/`**，不要散在上一层目录 | 用户明确要求过，看着乱 |
 | **4** | **诊断包解压到临时目录，读完即删**。诊断包本身（`.zip`）由用户放在桌面 | 单包 7-12 MB，一次能攒几十个 |
-| **5** | **`.analysis\` 已在 `.gitignore` 里**，本地分析第三方插件可以放那儿，但不入库 | 见 `.gitignore` |
+| **5** | **`.analysis/` 已在 `.gitignore` 里**，本地分析第三方插件可以放那儿，但不入库 | 见 `.gitignore` |
 
 ### 从 ipa 取二进制的标准流程
 
 ```bash
-# 1. 只解主二进制，不落整个 ipa
-python -c "
+# 1. 只解主二进制，不落整个 ipa（Mac 路径示例）
+python3 -c "
 import zipfile
-src = r'C:\Users\Administrator\Desktop\抖音_41.x.0.ipa'
-dst = r'F:\AIwendang\DYYY项目源文件\tmp\AwemeCore'
+src = '~/Desktop/抖音_41.x.0.ipa'
+dst = '~/DYYY-work/DYYY项目源文件/tmp/AwemeCore'
 name = 'Payload/Aweme.app/Frameworks/AwemeCore.framework/AwemeCore'
 with zipfile.ZipFile(src) as z, z.open(name) as f, open(dst,'wb') as o:
     while True:
@@ -189,17 +242,17 @@ with zipfile.ZipFile(src) as z, z.open(name) as f, open(dst,'wb') as o:
 
 # 2. 建索引（41.4 及以后需要 chained fixup 解码，用 build414.py）
 #    注意：build414.py 里的 PROJ 常量在目录迁移后指向已失效的旧路径，
-#    运行前需改成 F:\AIwendang\DYYY\tools\objcdump.py
-python DYYY项目源文件/脚本/build414.py DYYY项目源文件/tmp/AwemeCore DYYY项目源文件/索引/idx41x.json
+#    运行前需改成 <仓库绝对路径>/tools/objcdump.py
+python3 DYYY项目源文件/脚本/build414.py DYYY项目源文件/tmp/AwemeCore DYYY项目源文件/索引/idx41x.json
 
 # 3. 删掉二进制
-rm -rf F:/AIwendang/DYYY项目源文件/tmp
+rm -rf DYYY项目源文件/tmp
 ```
 
 ### 脱壳检测（下载 ipa 后第一步必做）
 
 ```bash
-python DYYY项目源文件/脚本/check_crypt.py
+python3 DYYY项目源文件/脚本/check_crypt.py
 ```
 
 - `cryptid=0` → 已脱壳，可以做类名分析
@@ -267,9 +320,12 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 | #482 | `0e937f1` | 目录归置完成后的稳定点 | ✅ |
 | #483–#490 | — | 底栏玻璃功能（**已全部回滚**） | — |
 | #491–#492 | — | 顶栏透明度改动（**已回滚**） | — |
-| **#493** | **`b51cf09`** | **回滚 12 个提交，代码 = #482，仅补文档** | ✅ **当前** |
+| **#493** | **`b51cf09`** | **回滚 12 个提交，代码 = #482，仅补文档** | ✅ 稳定点 |
+| — | `3d398a4` → `51c5c79` | 文档同步 41.4/41.5、自动播放探针加装与清理、CI 改 `macos-26-intel`、修 `tools/verify.py` | ✅ **当前 HEAD** |
 
 **回滚方式**：`git revert --no-commit <由新到旧>` + `git diff 0e937f1` 验证为空（PITFALLS §34）。
+
+**本段交接时的 HEAD**：`51c5c79`。之后若看到更新的 commit，以 `git log` 为准。
 
 ---
 
@@ -284,6 +340,7 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 | **全屏整套重构** | 首页 / 详情 / 清屏 / 图文四类页面统一协调器，几何规则抽成可单测纯函数 |
 | **六种文字颜色模式** | 属地、进度条时间、弹幕三处各一套选择器；支持 `#RRGGBB` 与 `#AARRGGBB`；随机类每次刷新重新随机 |
 | **隐藏顶栏红点** | 定位到 `AWEHPTopTabItemBadgeContentView` |
+| **自动播放排查（已结案）** | 41.4 期间失效的原因是抖音灰度切到 KMP 实现，41.5 已回退。DYYY 的 `%group AutoPlay` 钩子一直正确，探针已全部清理 |
 
 ### 已知未完成 / 待办
 
@@ -294,6 +351,8 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 | **顶栏透明度** | 回到 #482 原实现（直接改容器 alpha）。**已知问题：容器变淡会连背景一起透出视频，看着像毛玻璃** |
 | **主页作品格子属地** | 数据链路已探明（4 个组件类的 `configBottomView:`，父类 `AWEWEUserWorkCellBaseComponent.data`），未实施 |
 | **拆分 DYYY.xm** | 主体仍然很大（约 1 万行） |
+| **全屏 / 底栏透明解耦** | 已定位未动手：`DYYYFullscreenCoordinator.m` 两处 `DYYYHideBottomBg \|\| DYYYEnableFullScreen` 应改为只认 `DYYYHideBottomBg`。详见 TASKS.md |
+| **全屏压在画面上的两条栏清背景** | 现状是逐类点名隐藏，漏网就出现毛玻璃。需先抓「出问题那一刻」的诊断包再定方案 |
 
 ### 抖音 41.5.0 兼容性（2026-12-10 核对）
 
@@ -313,9 +372,8 @@ grep -rn "DYYYYourKey" --include="*.m" --include="*.xm" .
 `AWEFeedModuleService` 从 448 → 451、`AWEFeedKMPAutoPlayComponent` 从 8 → 19，
 是新增方法，不影响已有 hook。
 
-**建索引注意**：`脚本/build414.py` 里的 `PROJ` 常量在目录迁移后指向失效旧路径
-（`DYYY项目源文件\..\DYYY\tools\`），运行前需改为绝对路径
-`F:\AIwendang\DYYY\tools\objcdump.py`，否则报 `FileNotFoundError`。
+**建索引注意**：`脚本/build414.py` 里的 `PROJ` 常量在目录迁移后指向失效旧路径，
+运行前需改为「仓库绝对路径/tools/objcdump.py」，否则报 `FileNotFoundError`。
 
 ### 抖音 41.4.0 兼容性（2026-12 全量核对）
 
@@ -341,7 +399,7 @@ AWEPlayInteractionStrongifyShareContentView   被删除
 
 **处理：hook 保留不动。** `%hook` 不存在的类不会崩，只是不生效；删掉反而丢掉旧版本上的功能。
 
-**核对脚本在 `DYYY项目源文件\脚本\`：**
+**核对脚本在 `DYYY项目源文件/脚本/`：**
 
 | 脚本 | 用途 |
 |---|---|
@@ -355,8 +413,8 @@ AWEPlayInteractionStrongifyShareContentView   被删除
 
 ## 9. 诊断包怎么读
 
-**路径**：`C:\Users\Administrator\Desktop\DYDebug-*.zip`
-**解压到**：`F:\AIwendang\.dyyy_compat\p<HHMMSS>\`
+**路径**：用户桌面 `DYDebug-*.zip`（Mac 上同理放桌面即可）
+**解压到**：**临时目录，读完即删**（Windows 时期用过 `F:\AIwendang\.dyyy_compat\p<HHMMSS>\`，那个目录已不在项目里，不要重建）
 
 | 文件 | 内容 |
 |---|---|
@@ -390,52 +448,61 @@ AWEPlayInteractionStrongifyShareContentView   被删除
 
 | 项 | 值 |
 |---|---|
-| **项目目录（只放源码）** | `F:\AIwendang\DYYY` |
-| **分析产物目录** | `F:\AIwendang\DYYY项目源文件\`（见 §3） |
-| 诊断包原始文件 | 用户桌面 `C:\Users\Administrator\Desktop\DYDebug-*.zip` |
+| **项目目录（只放源码）** | 仓库 clone 到哪都行；结构要求见 §3 |
+| **分析产物目录** | `DYYY项目源文件/`，与仓库**并排**放（见 §3） |
+| 诊断包原始文件 | 用户桌面 `DYDebug-*.zip` |
 | 诊断包解压位置 | **临时目录，读完即删**，不要留在项目里 |
-| 代理 | `http://127.0.0.1:7897`（**代理不通时试直连**，实测常能成功） |
 | GitHub 仓库 | `https://github.com/Pomponpp/DYYY` |
-| Windows 陷阱 | **`CON` 是设备名**，`git push` 的凭据提示若被重定向到它会创建无法删除的伪文件。已加进 `.gitignore`；**必须显式 `git add <文件>`，不能用 `git add -A`** |
+| **Windows 陷阱（历史）** | **`CON` 是设备名**，`git push` 的凭据提示若被重定向到它会创建无法删除的伪文件。已加进 `.gitignore`；Windows 上**必须显式 `git add <文件>`，不能用 `git add -A`**。Mac 上没有这个问题 |
 
-**推送两种写法，失败就换另一种：**
+**推送：** Mac 上正常配置好 git 凭据（Personal Access Token）即可，不需要特殊写法。
+下面这种带代理的写法是 Windows 时期留下的，仅供参考：
 
 ```bash
-# 走代理
 git -c http.proxy=http://127.0.0.1:7897 push <url> main
-
-# 直连（代理报 schannel handshake 失败时用这个）
-git -c http.proxy= push <url> main
 ```
 
 ---
 
-## 11. 本地能做的自检（CI 之前先跑一遍）
+## 11. 本地自检（推之前先跑一遍）
+
+**本机装了 Theos 就直接编译：**
 
 ```bash
-# 括号 / 字符串配平
-python -c "
-# 见 tools/ 或直接手写一个扫描器
-"
-
-# Logos 块配平：每个 %hook 必须有 %end，%group 同理
-grep -c '^%hook ' Hooks/*.xm | awk -F: '{s+=$2} END{print \"hooks:\", s}'
-grep -c '^%end' Hooks/*.xm   | awk -F: '{s+=$2} END{print \"ends:\", s}'
-
-# shell 脚本语法
-bash -n .github/scripts/*.sh
-
-# 路径引用：新目录是否都已进 -I
-grep -n 'DYYY_CFLAGS' Makefile
+make clean package     # 编译 + 打 deb，产物在 packages/
 ```
 
-**这些全部通过只代表"可能编译过"，不代表真的能过。最终看 CI。**
+**没装 Theos 或想先静态查一遍，跑校验脚本：**
+
+```bash
+python3 tools/verify.py          # 自动找 ../DYYY项目源文件/索引/idx415.json
+python3 tools/verify.py --dump <诊断包解压目录>   # 用运行时语料，覆盖面更全
+```
+
+校验内容：`%hook/%group/%end` 配对、括号平衡、hook 类是否真实存在、
+方法是否在目标类上、布局回调里写几何的卡死风险（#128 同型）。
+
+**当前基线**（2026-12-15）：
+
+| 模式 | 结果 |
+|---|---|
+| 索引语料（`idx415.json`） | FAIL=0 / WARN=366 / 校验 310 个 hook 类 |
+| 运行时语料（诊断包） | FAIL=0 / WARN=221 / 141 处返回类型比对 |
+
+WARN 大多是「抖音类不在语料里」这类覆盖缺口，不是错误。**看 FAIL 即可。**
+
+**其它静态检查：**
+
+```bash
+bash -n .github/scripts/*.sh          # shell 语法
+grep -n 'DYYY_CFLAGS' Makefile        # 新目录是否都进了 -I
+```
 
 ---
 
 ## 12. 给别人接手时最该先知道的五句话
 
-1. **本机不能编译**，任何改动都要推上去看 CI 结果
+1. **Mac 上能本地编译**——改完先 `make clean package`，别直接推
 2. **改代码前等发话，改完等「推」**，不许自作主张
 3. **两个设置入口必须同时改**，否则一半用户看不到新开关
 4. **读诊断包先看 `buildCommit` 和截图**，别拿旧包当新包分析
@@ -446,7 +513,7 @@ grep -n 'DYYY_CFLAGS' Makefile
 
 ## 13. 详细踩坑记录
 
-**`docs/PITFALLS.md`，35 条。**
+**`docs/PITFALLS.md`，38 条。**
 
 最该先读的：
 
@@ -460,3 +527,5 @@ grep -n 'DYYY_CFLAGS' Makefile
 | **33** | **改别人的工作代码前，先把整条链路读完再动手** |
 | **34** | **回滚用 revert 不用 reset** |
 | **35** | **大型新功能先出最小可验证版本** |
+| **36** | 抖音 41.4 下架了「分享提示」整族 UI |
+| **38** | 41.4 起指针改 chained fixups，静态解析器直接读会得到 0 个类 |

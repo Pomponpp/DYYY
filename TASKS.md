@@ -27,6 +27,8 @@
 | 4 | **「隐藏分享提示」在 41.4 失效** | 抖音 41.4 删除了 `AWEPlayInteractionStrongifyShareContentView` 整族 UI。开关点了没反应，不崩。待观察是否有替代类 |
 | 5 | **自动播放** | 已结案：抖音 41.4 灰度切 KMP 导致旁路，41.5 已回退，代码无需改动。排查方法见下 |
 | 6 | **证书 / 注入检测绕过** | 见下方详述 |
+| 7 | **全屏 / 底栏透明解耦** | 已定位未动手。见下方 §7 |
+| 8 | **全屏压在画面上的两条栏清背景** | 现状逐类点名隐藏，漏网就出毛玻璃。需先抓「出问题那一刻」的诊断包。见下方 §8 |
 
 ### 4 · 「隐藏分享提示」在 41.4 失效
 
@@ -127,6 +129,39 @@ ASSStaticInfoCollectorZZZX（40 方法）      静态信息采集
 证书版若同时注入 dylib，是两个问题叠加，只解决签名可能不够。
 
 ---
+
+### 7 · 全屏 / 底栏透明耦合（已定位，未动手）
+
+`Features/Fullscreen/DYYYFullscreenCoordinator.m` 两处把两个开关用 `||` 并在一起：
+
+```objc
+// 429 行 layoutBottomInput:（管评论输入栏、底部输入栏底色）
+BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg") || DYYYGetBool(@"DYYYEnableFullScreen");
+
+// 599 行 layoutRootTabBar:（管根底栏透明）
+BOOL enabled = DYYYGetBool(@"DYYYHideBottomBg") || (DYYYGetBool(@"DYYYEnableFullScreen") && playback);
+```
+
+后果：只有全屏一起开底栏才透明，「只透底栏、不开全屏」和「只开全屏、底栏保持不透明」这两种组合做不到。
+
+**改法**：两处都只认 `DYYYHideBottomBg`。
+
+**改之前要确认**：全屏靠底栏让位算高度的链路（`bottomOccupiedHeightForView:`）不读这两个开关，
+拆开不影响布局计算 —— 已核对过，是有把握的。
+
+**要验**：全屏开/关 × 透明开/关 四种组合下的输入栏与底栏底色，以及评论区弹出时的表现。
+
+**风险**：会改变用户能看到的效果，属于行为变更不是修 bug，所以算重构，改完要整域回归。
+
+### 8 · 全屏下顶栏/底栏背景清理
+
+**现象**：全屏时视频铺满，顶栏和底栏浮在画面上。这两条自己带的背景（底部背景条、模糊层、皮肤容器、顶部渐变压暗层）只要有一层没清掉，就会看到「类似毛玻璃」或「帧画面贴上去」的观感。
+
+**现状**：靠几个单点 hook 逐个点名隐藏 —— `AWEAllScreenAdaptionStaticBlurView`、`AWENormalModeTabBarBlurView`，加进底栏子树遍历清理。漏网的类就出问题。
+
+**为什么不能直接改**：需要知道「出问题那一瞬间」是哪一层被谁显示回来的。正常状态下的诊断包看不出问题（那几层本来就是隐藏的）。
+
+**下一步**：等用户抓到「顶栏或底栏出现毛玻璃时」的诊断包，确认是哪一层、在哪一页，再定方案。在那之前不动手。
 
 ## 三、已放弃
 
